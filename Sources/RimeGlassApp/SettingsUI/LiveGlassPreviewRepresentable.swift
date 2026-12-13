@@ -1,0 +1,27 @@
+import AppKit
+import RimeGlassCore
+import SwiftUI
+
+@MainActor
+struct LiveGlassPreviewRepresentable: NSViewRepresentable {
+    let appearance: AppearanceConfiguration
+
+    func makeNSView(context: Context) -> LiveCandidatePreviewView {
+        LiveCandidatePreviewView(appearance: appearance)
+    }
+
+    func updateNSView(_ nsView: LiveCandidatePreviewView, context: Context) {
+        nsView.apply(appearance: appearance)
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        nsView: LiveCandidatePreviewView,
+        context: Context
+    ) -> CGSize? {
+        let intrinsic = nsView.intrinsicContentSize
+        let width = proposal.width ?? 520
+        let height = intrinsic.height > 0 ? intrinsic.height : 112
+        return CGSize(width: width, height: height)
+    }
+}

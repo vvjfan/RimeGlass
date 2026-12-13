@@ -1,6 +1,6 @@
 import Cocoa
-import SwiftUI
 import RimeGlassCore
+import SwiftUI
 
 @MainActor
 final class SettingsWindowController: NSObject, NSWindowDelegate {
@@ -20,8 +20,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let controller = NSHostingController(rootView: rootView)
         let newWindow = NSWindow(contentViewController: controller)
         newWindow.title = "RimeGlass 偏好设置"
-        newWindow.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        newWindow.setContentSize(NSSize(width: 780, height: 540))
+        newWindow.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        newWindow.toolbarStyle = .unified
+        newWindow.setContentSize(NSSize(width: 880, height: 640))
+        newWindow.minSize = NSSize(width: 740, height: 520)
         newWindow.center()
         newWindow.delegate = self
 
@@ -49,39 +51,48 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var symbolName: String {
         switch self {
-        case .appearance: return "sparkles.rectangle.stack"
-        case .schemas: return "character.book.closed"
-        case .ergonomics: return "keyboard"
-        case .appRules: return "app.badge.checkmark"
-        case .sync: return "arrow.triangle.2.circlepath"
+        case .appearance: "sparkles.rectangle.stack"
+        case .schemas: "character.book.closed"
+        case .ergonomics: "keyboard"
+        case .appRules: "app.badge.checkmark"
+        case .sync: "arrow.triangle.2.circlepath"
         }
     }
 }
 
+@MainActor
 struct SettingsRootView: View {
     @State private var selection: SettingsSection? = .appearance
 
     var body: some View {
+        let activeSection = selection ?? .appearance
+
         NavigationSplitView {
             List(SettingsSection.allCases, selection: $selection) { section in
                 Label(section.rawValue, systemImage: section.symbolName)
                     .tag(section)
             }
-            .navigationSplitViewColumnWidth(min: 180, ideal: 200)
+            .navigationSplitViewColumnWidth(min: 185, ideal: 210, max: 250)
         } detail: {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(selection?.rawValue ?? SettingsSection.appearance.rawValue)
-                    .font(.title2.weight(.semibold))
-                Text("RimeGlass（璃韵）macOS 26 原生 Liquid Glass 偏好设置窗口骨架已就绪。")
-                    .foregroundStyle(.secondary)
-                Text("独立用户数据目录：~/Library/Application Support/RimeGlass/Rime/")
-                    .font(.footnote.monospaced())
-                    .padding(10)
-                    .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 10))
-                Spacer()
-            }
-            .padding(24)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            detailView(for: activeSection)
+                .navigationTitle(activeSection.rawValue)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private func detailView(for section: SettingsSection) -> some View {
+        switch section {
+        case .appearance:
+            AppearanceSettingsView()
+        case .schemas:
+            SchemaAndModelsSettingsView()
+        case .ergonomics:
+            ErgonomicsSettingsView()
+        case .appRules:
+            AppRulesSettingsView()
+        case .sync:
+            SyncAndAboutSettingsView()
         }
     }
 }
