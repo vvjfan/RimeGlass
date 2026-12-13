@@ -5,6 +5,9 @@ import SwiftUI
 
 @MainActor
 struct SchemaAndModelsSettingsView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+
     @State private var schemas: [RimeSchemaInfo] = []
     @State private var selectedPrimarySchemaID: String = "rime_ice"
     @State private var existingSchemaListIDs: [String] = []
@@ -16,13 +19,18 @@ struct SchemaAndModelsSettingsView: View {
     @State private var importFeedback: (isError: Bool, message: String)?
 
     var body: some View {
-        Form {
-            schemaSection
-            yamlPatchPreviewSection
-            modelsSection
-            quickActionsSection
+        ScrollView {
+            VStack(spacing: LiquidGlassTokens.Space.s4) {
+                schemaSection
+                yamlPatchPreviewSection
+                modelsSection
+                quickActionsSection
+            }
+            .frame(maxWidth: LiquidGlassTokens.Window.contentMaxWidth)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, LiquidGlassTokens.Space.s5)
+            .padding(.vertical, LiquidGlassTokens.Space.s4)
         }
-        .formStyle(.grouped)
         .onAppear {
             loadState()
         }
@@ -37,147 +45,177 @@ struct SchemaAndModelsSettingsView: View {
     }
 
     private var schemaSection: some View {
-        Section("已部署输入方案") {
-            if schemas.isEmpty {
-                HStack(spacing: 12) {
-                    Image(systemName: "tray")
-                        .foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("暂未读取到已部署方案")
-                            .font(.subheadline.weight(.medium))
-                        Text("可点击右侧“刷新列表”或“立即重新部署”同步 Rime 引擎方案。")
-                            .font(.caption)
+        LiquidGlassSectionCard("已部署输入方案", systemImage: "character.book.closed") {
+            LiquidGlassStatusPill("共 \(schemas.count) 个方案", dotColor: schemas.isEmpty ? LiquidGlassTokens.Accent.amber : LiquidGlassTokens.Accent.emerald)
+        } content: {
+            VStack(alignment: .leading, spacing: LiquidGlassTokens.Space.s3) {
+                if schemas.isEmpty {
+                    HStack(spacing: LiquidGlassTokens.Space.s3) {
+                        Image(systemName: "tray")
+                            .font(.system(size: 16))
                             .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("刷新列表") {
-                        refreshSchemas()
-                    }
-                }
-                .padding(.vertical, 4)
-            } else {
-                ForEach(schemas) { schema in
-                    HStack(spacing: 10) {
-                        Image(systemName: selectedPrimarySchemaID == schema.id ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(selectedPrimarySchemaID == schema.id ? Color.accentColor : .secondary)
-
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(schema.name)
-                                .font(.body.weight(selectedPrimarySchemaID == schema.id ? .semibold : .regular))
-                            Text(schema.id)
-                                .font(.caption.monospaced())
+                            Text("暂未读取到已部署方案")
+                                .font(.system(size: 13, weight: .medium))
+                            Text("可点击右侧“刷新列表”或“重新部署词库”同步 Rime 引擎方案。")
+                                .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
                         }
-
                         Spacer()
+                        LiquidGlassGroup {
+                            Button("刷新列表") {
+                                refreshSchemas()
+                            }
+                            .buttonStyle(LiquidGlassActionButtonStyle(.secondary))
+                        }
+                    }
+                    .padding(.vertical, 4)
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(Array(schemas.enumerated()), id: \.element.id) { index, schema in
+                            if index > 0 {
+                                LiquidGlassHairlineDivider(horizontalInset: 10)
+                            }
+                            let isPrimary = selectedPrimarySchemaID == schema.id
+                            HStack(spacing: 10) {
+                                Image(systemName: isPrimary ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(isPrimary ? LiquidGlassTokens.Accent.blue : .secondary)
 
-                        if selectedPrimarySchemaID == schema.id {
-                            Text("首选方案")
-                                .font(.caption)
-                                .foregroundStyle(Color.accentColor)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color.accentColor.opacity(0.12), in: Capsule())
-                        } else {
-                            Button("设为首选") {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(schema.name)
+                                        .font(.system(size: 13, weight: isPrimary ? .semibold : .medium))
+                                    Text(schema.id)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                Spacer()
+
+                                if isPrimary {
+                                    LiquidGlassMicroBadge("首选方案")
+                                } else {
+                                    Button("设为首选") {
+                                        selectedPrimarySchemaID = schema.id
+                                    }
+                                    .buttonStyle(LiquidGlassActionButtonStyle(.secondary))
+                                }
+                            }
+                            .padding(.vertical, 9)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
                                 selectedPrimarySchemaID = schema.id
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
                         }
                     }
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        selectedPrimarySchemaID = schema.id
+                }
+
+                LiquidGlassHairlineDivider()
+
+                Stepper(value: $pageSize, in: 5...9) {
+                    HStack {
+                        Text("每页候选词数量 (menu/page_size)")
+                            .font(.system(size: 13, weight: .medium))
+                        Spacer()
+                        Text("\(pageSize) 项")
+                            .font(.system(size: 12, weight: .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
                     }
                 }
-            }
 
-            Stepper(value: $pageSize, in: 5...9) {
-                HStack {
-                    Text("每页候选词数量 (menu/page_size)")
+                LiquidGlassHairlineDivider()
+
+                HStack(spacing: LiquidGlassTokens.Glass.groupSpacing) {
+                    LiquidGlassGroup(spacing: LiquidGlassTokens.Glass.groupSpacing) {
+                        HStack(spacing: LiquidGlassTokens.Glass.groupSpacing) {
+                            Button("写入安全补丁并部署") {
+                                applyYamlPatchAndDeploy()
+                            }
+                            .buttonStyle(LiquidGlassActionButtonStyle(.prominent))
+                            .disabled(isDeploying)
+
+                            Button {
+                                triggerDeploy()
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if isDeploying {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                    }
+                                    Text(isDeploying ? "正在部署…" : "重新部署词库")
+                                }
+                            }
+                            .buttonStyle(LiquidGlassActionButtonStyle(.secondary))
+                            .disabled(isDeploying)
+                        }
+                    }
+
                     Spacer()
-                    Text("\(pageSize) 项")
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-            }
 
-            HStack(spacing: 10) {
-                Button {
-                    applyYamlPatchAndDeploy()
-                } label: {
-                    Text("写入安全补丁并部署")
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(isDeploying)
-
-                Button {
-                    triggerDeploy()
-                } label: {
-                    HStack(spacing: 6) {
-                        if isDeploying {
-                            ProgressView()
-                                .controlSize(.small)
+                    LiquidGlassGroup {
+                        Button("刷新方案列表") {
+                            refreshSchemas()
                         }
-                        Text(isDeploying ? "正在部署…" : "重新部署词库")
+                        .buttonStyle(LiquidGlassActionButtonStyle(.secondary))
+                        .disabled(isDeploying)
                     }
                 }
-                .disabled(isDeploying)
 
-                Spacer()
-
-                Button("刷新方案列表") {
-                    refreshSchemas()
+                if let feedback = deployFeedback {
+                    Label(feedback.message, systemImage: feedback.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(feedback.isError ? LiquidGlassTokens.Accent.amber : LiquidGlassTokens.Accent.emerald)
                 }
-                .disabled(isDeploying)
-            }
-
-            if let feedback = deployFeedback {
-                Label(feedback.message, systemImage: feedback.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                    .font(.caption)
-                    .foregroundStyle(feedback.isError ? Color.orange : Color.green)
             }
         }
     }
 
     private var yamlPatchPreviewSection: some View {
-        Section("default.custom.yaml 安全补丁预览（RimeYamlPatcher）") {
-            VStack(alignment: .leading, spacing: 8) {
+        LiquidGlassSectionCard("default.custom.yaml 安全补丁预览（RimeYamlPatcher）", systemImage: "doc.text.magnifyingglass") {
+            VStack(alignment: .leading, spacing: LiquidGlassTokens.Space.s2) {
                 Text("仅替换 `# >>> RimeGlass Managed` 托管块，完整保留您手写的注释与其他自定义规则。")
-                    .font(.caption)
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
 
+                let codeShape = RoundedRectangle(cornerRadius: LiquidGlassTokens.Radius.md, style: .continuous)
                 ScrollView {
                     Text(patchPreviewText)
-                        .font(.system(.caption, design: .monospaced))
+                        .font(.system(size: 11.5, design: .monospaced))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .textSelection(.enabled)
                         .padding(10)
                 }
-                .frame(minHeight: 110, maxHeight: 170)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                .frame(minHeight: 110, maxHeight: 165)
+                .background(Color.black.opacity(colorScheme == .dark ? 0.30 : 0.04), in: codeShape)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(.separator, lineWidth: 1)
+                    codeShape.strokeBorder(Color.primary.opacity(contrast == .increased ? 0.28 : 0.09), lineWidth: 0.5)
                 )
             }
         }
     }
 
     private var modelsSection: some View {
-        Section("按需下载增强模型（语法模型 / 词后联想）") {
+        LiquidGlassSectionCard("按需下载增强模型（语法模型 / 词后联想）", systemImage: "arrow.down.circle") {
             if let manager = AppDelegate.shared?.modelDownloadManager {
                 if manager.models.isEmpty {
                     Text("当前清单未包含可下载模型。")
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(manager.models) { model in
-                        modelCard(model: model, manager: manager)
+                    VStack(spacing: 0) {
+                        ForEach(Array(manager.models.enumerated()), id: \.element.id) { index, model in
+                            if index > 0 {
+                                LiquidGlassHairlineDivider()
+                                    .padding(.vertical, 6)
+                            }
+                            modelCard(model: model, manager: manager)
+                        }
                     }
                 }
             } else {
                 Text("模型下载管理器将在应用初始化完成后可用。")
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
         }
@@ -191,21 +229,22 @@ struct SchemaAndModelsSettingsView: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(model.displayName)
-                        .font(.headline)
+                        .font(.system(size: 13.5, weight: .semibold))
                     HStack(spacing: 8) {
                         Text(model.filename)
-                            .font(.caption.monospaced())
+                            .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(.secondary)
                         Text("·")
                             .foregroundStyle(.secondary)
                         Text(ByteCountFormatter.string(fromByteCount: model.sizeBytes, countStyle: .file))
-                            .font(.caption)
+                            .font(.system(size: 11))
+                            .monospacedDigit()
                             .foregroundStyle(.secondary)
                         Text(model.license)
-                            .font(.caption2.weight(.medium))
-                            .padding(.horizontal, 6)
+                            .font(.system(size: 10, weight: .semibold))
+                            .padding(.horizontal, 7)
                             .padding(.vertical, 2)
-                            .background(.quaternary, in: Capsule())
+                            .background(Color.primary.opacity(0.08), in: Capsule(style: .continuous))
                     }
                 }
 
@@ -218,14 +257,15 @@ struct SchemaAndModelsSettingsView: View {
             case .notInstalled:
                 HStack {
                     Text("点击下载后将流式校验 SHA-256，并自动写入 rime_ice.custom.yaml。")
-                        .font(.caption)
+                        .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("下载并启用") {
-                        manager.downloadAndInstall(model)
+                    LiquidGlassGroup {
+                        Button("下载并启用") {
+                            manager.downloadAndInstall(model)
+                        }
+                        .buttonStyle(LiquidGlassActionButtonStyle(.prominent))
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
                 }
 
             case .downloading(let progress):
@@ -233,11 +273,12 @@ struct SchemaAndModelsSettingsView: View {
                     ProgressView(value: min(max(progress, 0), 1))
                     HStack {
                         Text("正在下载并准备校验 SHA-256…")
-                            .font(.caption)
+                            .font(.system(size: 11.5))
                             .foregroundStyle(.secondary)
                         Spacer()
                         Text("\(Int(min(max(progress, 0), 1) * 100))%")
-                            .font(.caption.monospacedDigit())
+                            .font(.system(size: 11.5, weight: .medium))
+                            .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -260,34 +301,37 @@ struct SchemaAndModelsSettingsView: View {
                         }
                     ))
                     .toggleStyle(.switch)
+                    .font(.system(size: 12.5, weight: .medium))
 
                     Spacer()
 
-                    Button(role: .destructive) {
-                        manager.remove(model)
-                    } label: {
-                        Label("删除模型", systemImage: "trash")
+                    LiquidGlassGroup {
+                        Button(role: .destructive) {
+                            manager.remove(model)
+                        } label: {
+                            Label("删除模型", systemImage: "trash")
+                        }
+                        .buttonStyle(LiquidGlassActionButtonStyle(.destructive))
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
                 }
 
             case .failed(let errorMessage):
                 HStack(spacing: 10) {
                     Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.red)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(LiquidGlassTokens.Accent.coral)
                         .lineLimit(2)
                     Spacer()
-                    Button("重试下载") {
-                        manager.downloadAndInstall(model)
+                    LiquidGlassGroup {
+                        Button("重试下载") {
+                            manager.downloadAndInstall(model)
+                        }
+                        .buttonStyle(LiquidGlassActionButtonStyle(.secondary))
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
                 }
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
     }
 
     @ViewBuilder
@@ -297,47 +341,49 @@ struct SchemaAndModelsSettingsView: View {
 
         switch state {
         case .installed:
-            Label(isDynamicHash ? "SHA-256 已记录" : "SHA-256 已校验", systemImage: "checkmark.shield.fill")
-                .font(.caption)
-                .foregroundStyle(.green)
+            LiquidGlassMicroBadge(isDynamicHash ? "SHA-256 已记录" : "SHA-256 已校验")
         case .failed:
-            Label("校验或下载失败", systemImage: "xmark.shield.fill")
-                .font(.caption)
-                .foregroundStyle(.red)
+            LiquidGlassMicroBadge(
+                "校验失败",
+                tint: LiquidGlassTokens.Accent.coral.opacity(0.45),
+                solidFallback: LiquidGlassTokens.Accent.coral
+            )
         case .downloading:
-            Label("下载校验中", systemImage: "shield.lefthalf.filled")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            LiquidGlassStatusPill("下载校验中", dotColor: LiquidGlassTokens.Accent.blue)
         case .notInstalled:
-            Label(shortDigest, systemImage: "shield")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            LiquidGlassStatusPill(shortDigest, dotColor: Color.secondary.opacity(0.6))
         }
     }
 
     private var quickActionsSection: some View {
-        Section("目录与迁移工具") {
-            HStack(spacing: 12) {
-                Button {
-                    let dir = AppDelegate.rimeUserDataDir
-                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                    NSWorkspace.shared.open(dir)
-                } label: {
-                    Label("打开 Rime 用户目录", systemImage: "folder")
+        LiquidGlassSectionCard("目录与迁移工具", systemImage: "folder.badge.gearshape") {
+            VStack(alignment: .leading, spacing: LiquidGlassTokens.Space.s2) {
+                LiquidGlassGroup(spacing: LiquidGlassTokens.Glass.groupSpacing) {
+                    HStack(spacing: LiquidGlassTokens.Glass.groupSpacing) {
+                        Button {
+                            let dir = AppDelegate.rimeUserDataDir
+                            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                            NSWorkspace.shared.open(dir)
+                        } label: {
+                            Label("打开 Rime 用户目录", systemImage: "folder")
+                        }
+                        .buttonStyle(LiquidGlassActionButtonStyle(.secondary))
+
+                        Button {
+                            showSquirrelImportAlert = true
+                        } label: {
+                            Label("从 Squirrel (~/Library/Rime) 导入…", systemImage: "square.and.arrow.down")
+                        }
+                        .buttonStyle(LiquidGlassActionButtonStyle(.secondary))
+                        .disabled(isDeploying)
+                    }
                 }
 
-                Button {
-                    showSquirrelImportAlert = true
-                } label: {
-                    Label("从 Squirrel (~/Library/Rime) 导入…", systemImage: "square.and.arrow.down")
+                if let importFeedback {
+                    Label(importFeedback.message, systemImage: importFeedback.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(importFeedback.isError ? LiquidGlassTokens.Accent.amber : LiquidGlassTokens.Accent.emerald)
                 }
-                .disabled(isDeploying)
-            }
-
-            if let importFeedback {
-                Label(importFeedback.message, systemImage: importFeedback.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                    .font(.caption)
-                    .foregroundStyle(importFeedback.isError ? Color.orange : Color.green)
             }
         }
     }
@@ -487,7 +533,7 @@ struct SchemaAndModelsSettingsView: View {
             if trimmed.hasPrefix("schema_list:") {
                 let rest = String(trimmed.dropFirst("schema_list:".count)).trimmingCharacters(in: .whitespaces)
                 if rest.hasPrefix("[") {
-                    for chunk in rest.components(separatedBy: "schema:") .dropFirst() {
+                    for chunk in rest.components(separatedBy: "schema:").dropFirst() {
                         let candidate = chunk
                             .components(separatedBy: CharacterSet(charactersIn: "},]"))
                             .first?

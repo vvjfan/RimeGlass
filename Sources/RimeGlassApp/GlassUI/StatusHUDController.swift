@@ -9,25 +9,25 @@ private final class StatusHUDPanel: NSPanel {
 @MainActor
 private final class StatusBadgePillView: NSView {
     private let label = NSTextField(labelWithString: "")
-    private var pillBackgroundColor: NSColor = NSColor.controlAccentColor.withAlphaComponent(0.90)
+    private var pillBackgroundColor: NSColor = LiquidGlassTokens.NSAccent.blue.withAlphaComponent(0.92)
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
-        layer?.cornerRadius = 10
+        layer?.cornerRadius = LiquidGlassTokens.Radius.sm
         layer?.cornerCurve = .continuous
 
         label.alignment = .center
         label.maximumNumberOfLines = 1
-        label.font = .systemFont(ofSize: 11, weight: .semibold)
+        label.font = .monospacedDigitSystemFont(ofSize: 10.5, weight: .semibold)
         label.textColor = .white
         label.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(label)
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: 20),
-            widthAnchor.constraint(greaterThanOrEqualToConstant: 20),
+            heightAnchor.constraint(equalToConstant: LiquidGlassTokens.ControlHeight.xs),
+            widthAnchor.constraint(greaterThanOrEqualToConstant: LiquidGlassTokens.ControlHeight.xs),
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             label.centerYAnchor.constraint(equalTo: centerYAnchor)
@@ -45,8 +45,17 @@ private final class StatusBadgePillView: NSView {
         if isNeutralBadge {
             pillBackgroundColor = NSColor.labelColor.withAlphaComponent(0.14)
             label.textColor = .labelColor
+        } else if badge == "✓" {
+            pillBackgroundColor = NSColor(srgbRed: 0x29 / 255.0, green: 0xB8 / 255.0, blue: 0x6B / 255.0, alpha: 0.94)
+            label.textColor = .white
+        } else if badge == "!" {
+            pillBackgroundColor = LiquidGlassTokens.NSAccent.coral.withAlphaComponent(0.94)
+            label.textColor = .white
+        } else if badge == "↻" {
+            pillBackgroundColor = LiquidGlassTokens.NSAccent.amber.withAlphaComponent(0.94)
+            label.textColor = NSColor(srgbRed: 0.12, green: 0.10, blue: 0.06, alpha: 1.0)
         } else {
-            pillBackgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.90)
+            pillBackgroundColor = LiquidGlassTokens.NSAccent.blue.withAlphaComponent(0.92)
             label.textColor = .white
         }
         updateBackgroundLayer()
@@ -66,11 +75,19 @@ private final class StatusBadgePillView: NSView {
 
 @MainActor
 private final class StatusHUDSurfaceView: NSView {
+    private let rimOverlayView = TopLitRimOverlayView(frame: .zero)
     private var cornerRadius: CGFloat = 16
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
+        addSubview(rimOverlayView)
+        NSLayoutConstraint.activate([
+            rimOverlayView.topAnchor.constraint(equalTo: topAnchor),
+            rimOverlayView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            rimOverlayView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            rimOverlayView.trailingAnchor.constraint(equalTo: trailingAnchor)
+        ])
         updateSurfaceLayer()
     }
 
@@ -91,19 +108,32 @@ private final class StatusHUDSurfaceView: NSView {
 
     private func updateSurfaceLayer() {
         guard let layer else { return }
+        let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        let increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer.cornerRadius = cornerRadius
         layer.cornerCurve = .continuous
         layer.masksToBounds = true
-        layer.borderWidth = 1.0
+        layer.borderWidth = 0
+        layer.borderColor = nil
+
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let border = isDark
-                ? NSColor.white.withAlphaComponent(0.20)
-                : NSColor(srgbRed: 0.06, green: 0.09, blue: 0.16, alpha: 0.14)
-            layer.borderColor = border.cgColor
+            if reduceTransparency {
+                let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                layer.backgroundColor = isDark
+                    ? NSColor(srgbRed: 0.08, green: 0.09, blue: 0.11, alpha: 0.98).cgColor
+                    : NSColor(srgbRed: 0.96, green: 0.97, blue: 0.98, alpha: 0.98).cgColor
+            } else {
+                layer.backgroundColor = nil
+            }
         }
+
+        rimOverlayView.configure(
+            cornerRadius: cornerRadius,
+            increaseContrast: increaseContrast
+        )
         CATransaction.commit()
     }
 }
@@ -143,7 +173,7 @@ final class StatusHUDController {
         panel.hidesOnDeactivate = false
 
         glassContainer = NSGlassEffectContainerView(frame: initialFrame)
-        glassContainer.spacing = 6
+        glassContainer.spacing = LiquidGlassTokens.Glass.groupSpacing
 
         glassView = NSGlassEffectView(frame: initialFrame)
         glassView.style = .regular
@@ -156,7 +186,8 @@ final class StatusHUDController {
         contentStack.orientation = .horizontal
         contentStack.alignment = .centerY
         contentStack.spacing = 7
-        contentStack.edgeInsets = NSEdgeInsets(top: 6, left: 8, bottom: 6, right: 12)
+        // Strictly concentric with 32pt HUD height (outerRadius 16 - inset 6 = 10pt, matching 20pt badgePill radius 10pt)
+        contentStack.edgeInsets = NSEdgeInsets(top: 6, left: 6, bottom: 6, right: 12)
         contentStack.translatesAutoresizingMaskIntoConstraints = false
 
         messageLabel.font = .systemFont(ofSize: 12.5, weight: .medium)
@@ -223,13 +254,31 @@ final class StatusHUDController {
             badgePill.configure(badge: badge)
         }
         messageLabel.isHidden = message.isEmpty
-        messageLabel.stringValue = message
+        if !message.isEmpty {
+            let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byTruncatingTail
+            var attrs: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 12.5, weight: .medium),
+                .foregroundColor: NSColor.labelColor,
+                .paragraphStyle: paragraph
+            ]
+            if let shadow = GlassTextShadowHelper.makeShadow(
+                for: surfaceView.effectiveAppearance,
+                enabled: !reduceTransparency
+            ) {
+                attrs[.shadow] = shadow
+            }
+            messageLabel.attributedStringValue = NSAttributedString(string: message, attributes: attrs)
+        } else {
+            messageLabel.stringValue = ""
+        }
 
         contentStack.layoutSubtreeIfNeeded()
         let fittingSize = contentStack.fittingSize
         let pillSize = NSSize(
             width: max(56, ceil(fittingSize.width)),
-            height: max(30, ceil(fittingSize.height))
+            height: max(32, ceil(fittingSize.height))
         )
 
         let origin = resolvedOrigin(pillSize: pillSize, near: caretRect)
@@ -307,13 +356,10 @@ final class StatusHUDController {
 
         let mouse = NSEvent.mouseLocation
         let anchorRect: NSRect
-        let preferAbove: Bool
         if hasValidCaret, let rect = caretRect {
             anchorRect = rect
-            preferAbove = true
         } else {
             anchorRect = NSRect(x: mouse.x + 10, y: mouse.y + 14, width: 1, height: 1)
-            preferAbove = true
         }
 
         let screen = NSScreen.screens.first(where: { $0.frame.intersects(anchorRect) || $0.frame.contains(anchorRect.origin) })
@@ -322,7 +368,7 @@ final class StatusHUDController {
         let visibleFrame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
 
         var x = anchorRect.minX
-        var y = preferAbove ? (anchorRect.maxY + 10) : (anchorRect.minY - pillSize.height - 10)
+        var y = anchorRect.maxY + 10
 
         if x + pillSize.width > visibleFrame.maxX - 10 {
             x = visibleFrame.maxX - pillSize.width - 10

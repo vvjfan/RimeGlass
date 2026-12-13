@@ -31,7 +31,7 @@ private final class TahoeBackdropView: NSView {
             NSColor.white.setFill()
             rect.fill()
 
-            // Subtle document context bars + active insertion caret to evaluate contrast on pure #FFFFFF
+            // Crisp document lines + typing caret (zero opaque veil) to evaluate pure #FFFFFF elevation
             let docLineColor = NSColor(srgbRed: 0.06, green: 0.09, blue: 0.16, alpha: 0.055)
             docLineColor.setFill()
             for i in 0..<4 {
@@ -42,46 +42,53 @@ private final class TahoeBackdropView: NSView {
             }
 
             let caretRect = NSRect(x: round(rect.width * 0.24), y: rect.height - 22, width: 2, height: 14)
-            NSColor.controlAccentColor.withAlphaComponent(0.75).setFill()
+            LiquidGlassTokens.NSAccent.blue.withAlphaComponent(0.85).setFill()
             NSBezierPath(roundedRect: caretRect, xRadius: 1, yRadius: 1).fill()
 
         case .lightWallpaper:
+            // Un-dimmed original-luminance sunlit sky + glacier cyan & amber Silk orbs so Liquid Glass refracts cleanly
             let colors = [
-                NSColor(srgbRed: 0.78, green: 0.88, blue: 0.96, alpha: 1.0),
-                NSColor(srgbRed: 0.86, green: 0.92, blue: 0.98, alpha: 1.0),
-                NSColor(srgbRed: 0.85, green: 0.85, blue: 0.96, alpha: 1.0)
+                NSColor(srgbRed: 0.72, green: 0.87, blue: 0.98, alpha: 1.0),
+                NSColor(srgbRed: 0.85, green: 0.92, blue: 0.99, alpha: 1.0),
+                NSColor(srgbRed: 0.84, green: 0.83, blue: 0.98, alpha: 1.0)
             ]
             NSGradient(colors: colors)?.draw(in: rect, angle: -24)
             drawRadialGlow(
-                center: NSPoint(x: rect.width * 0.22, y: rect.height * 0.72),
-                radius: max(rect.width, rect.height) * 0.46,
-                color: NSColor(srgbRed: 0.24, green: 0.72, blue: 0.86, alpha: 0.34)
+                center: NSPoint(x: rect.width * 0.20, y: rect.height * 0.72),
+                radius: max(rect.width, rect.height) * 0.48,
+                color: LiquidGlassTokens.NSAccent.cyan.withAlphaComponent(0.45)
             )
             drawRadialGlow(
-                center: NSPoint(x: rect.width * 0.78, y: rect.height * 0.28),
-                radius: max(rect.width, rect.height) * 0.42,
-                color: NSColor(srgbRed: 0.96, green: 0.68, blue: 0.42, alpha: 0.28)
+                center: NSPoint(x: rect.width * 0.80, y: rect.height * 0.28),
+                radius: max(rect.width, rect.height) * 0.44,
+                color: LiquidGlassTokens.NSAccent.amber.withAlphaComponent(0.36)
             )
             drawSubtleDocumentLines(in: rect, color: NSColor.black.withAlphaComponent(0.05))
 
         case .darkDesktop:
+            // Obsidian-sapphire canvas matching Duoasa auroraPresets.brandBlue (zero flat black wash)
             let colors = [
-                NSColor(srgbRed: 0.06, green: 0.11, blue: 0.20, alpha: 1.0),
-                NSColor(srgbRed: 0.10, green: 0.18, blue: 0.29, alpha: 1.0),
-                NSColor(srgbRed: 0.12, green: 0.14, blue: 0.26, alpha: 1.0)
+                NSColor(srgbRed: 0.04, green: 0.07, blue: 0.14, alpha: 1.0),
+                NSColor(srgbRed: 0.07, green: 0.12, blue: 0.24, alpha: 1.0),
+                NSColor(srgbRed: 0.09, green: 0.10, blue: 0.22, alpha: 1.0)
             ]
             NSGradient(colors: colors)?.draw(in: rect, angle: -24)
             drawRadialGlow(
-                center: NSPoint(x: rect.width * 0.22, y: rect.height * 0.72),
+                center: NSPoint(x: rect.width * 0.22, y: rect.height * 0.74),
                 radius: max(rect.width, rect.height) * 0.46,
-                color: NSColor(srgbRed: 0.14, green: 0.56, blue: 0.68, alpha: 0.36)
+                color: NSColor(srgbRed: 0.15, green: 0.39, blue: 0.92, alpha: 0.48)
             )
             drawRadialGlow(
-                center: NSPoint(x: rect.width * 0.78, y: rect.height * 0.28),
-                radius: max(rect.width, rect.height) * 0.42,
-                color: NSColor(srgbRed: 0.48, green: 0.36, blue: 0.78, alpha: 0.30)
+                center: NSPoint(x: rect.width * 0.52, y: rect.height * 0.52),
+                radius: max(rect.width, rect.height) * 0.38,
+                color: NSColor(srgbRed: 0.22, green: 0.74, blue: 0.97, alpha: 0.30)
             )
-            drawSubtleDocumentLines(in: rect, color: NSColor.white.withAlphaComponent(0.07))
+            drawRadialGlow(
+                center: NSPoint(x: rect.width * 0.80, y: rect.height * 0.26),
+                radius: max(rect.width, rect.height) * 0.44,
+                color: NSColor(srgbRed: 0.31, green: 0.27, blue: 0.90, alpha: 0.36)
+            )
+            drawSubtleDocumentLines(in: rect, color: NSColor.white.withAlphaComponent(0.08))
         }
     }
 
@@ -117,7 +124,7 @@ final class LiveCandidatePreviewView: NSView {
 
     private var currentAppearance: AppearanceConfiguration
     private var currentBackdropStyle: PreviewBackdropStyle
-    private var currentPreviewCornerRadius: CGFloat = 16
+    private var currentPreviewCornerRadius: CGFloat = 18
     private var selectedIndex: Int = 0
     private var hasRenderedOnce = false
 
@@ -138,10 +145,9 @@ final class LiveCandidatePreviewView: NSView {
         super.init(frame: initialFrame)
 
         wantsLayer = true
-        layer?.cornerRadius = 14
+        layer?.cornerRadius = LiquidGlassTokens.Radius.xl2
         layer?.cornerCurve = .continuous
         layer?.masksToBounds = true
-        layer?.borderWidth = 1.0
         updateFrameBorder()
 
         backdropView.style = backdropStyle
@@ -152,7 +158,7 @@ final class LiveCandidatePreviewView: NSView {
         shadowWrapperView.layer?.masksToBounds = false
         addSubview(shadowWrapperView)
 
-        glassContainer.spacing = 8
+        glassContainer.spacing = LiquidGlassTokens.Glass.groupSpacing
         glassView.contentView = contentHostView
         glassContainer.contentView = glassView
         shadowWrapperView.addSubview(glassContainer)
@@ -174,11 +180,11 @@ final class LiveCandidatePreviewView: NSView {
         let contentHeight = ceil(contentHostView.fittingSize.height)
         let minHeight: CGFloat = switch currentAppearance.layoutMode {
         case .vertical:
-            214
+            212
         case .horizontal:
-            currentAppearance.preeditMode == .panel ? 128 : 102
+            currentAppearance.preeditMode == .panel ? 132 : 106
         }
-        return NSSize(width: NSView.noIntrinsicMetric, height: max(minHeight, contentHeight + 36))
+        return NSSize(width: NSView.noIntrinsicMetric, height: max(minHeight, contentHeight + 38))
     }
 
     override func layout() {
@@ -246,7 +252,7 @@ final class LiveCandidatePreviewView: NSView {
         let mode: PanelContentHostView.Mode = theme.layoutMode == .vertical ? .vertical : .horizontal
 
         glassView.style = theme.glassStyle
-        glassView.tintColor = theme.glassTintColor
+        glassView.tintColor = theme.reduceTransparency ? nil : theme.glassTintColor
         glassView.cornerRadius = theme.cornerRadius
 
         contentHostView.applySurface(theme: theme, cornerRadius: theme.cornerRadius)
@@ -343,8 +349,19 @@ final class LiveCandidatePreviewView: NSView {
     }
 
     private func updateFrameBorder() {
+        let increaseContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        layer?.borderWidth = increaseContrast ? 1.0 : 0.5
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.38).cgColor
+            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            if increaseContrast {
+                layer?.borderColor = (isDark
+                    ? NSColor.white.withAlphaComponent(0.30)
+                    : NSColor(srgbRed: 0.06, green: 0.09, blue: 0.16, alpha: 0.28)).cgColor
+            } else {
+                layer?.borderColor = (isDark
+                    ? NSColor.white.withAlphaComponent(0.10)
+                    : NSColor(srgbRed: 0.06, green: 0.09, blue: 0.16, alpha: 0.10)).cgColor
+            }
         }
     }
 }

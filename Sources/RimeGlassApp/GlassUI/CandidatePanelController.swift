@@ -57,7 +57,7 @@ final class CandidatePanelController {
         panel.hidesOnDeactivate = false
 
         glassContainer = NSGlassEffectContainerView(frame: initialFrame)
-        glassContainer.spacing = 8
+        glassContainer.spacing = LiquidGlassTokens.Glass.groupSpacing
         glassContainer.autoresizingMask = [.width, .height]
 
         glassView = NSGlassEffectView(frame: initialFrame)
@@ -230,7 +230,7 @@ final class CandidatePanelController {
 
         let targetCornerRadius = isExpandedGrid ? theme.expandedGridCornerRadius : theme.cornerRadius
         glassView.style = theme.glassStyle
-        glassView.tintColor = theme.glassTintColor
+        glassView.tintColor = theme.reduceTransparency ? nil : theme.glassTintColor
         glassView.cornerRadius = targetCornerRadius
 
         contentHostView.applySurface(theme: theme, cornerRadius: targetCornerRadius)

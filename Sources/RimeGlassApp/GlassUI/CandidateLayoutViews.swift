@@ -8,19 +8,20 @@ final class GlassAccessoryButton: NSButton {
     var onClick: (() -> Void)?
     private var trackingArea: NSTrackingArea?
     private var isHovered = false
-    private var hoverColor: NSColor = NSColor.labelColor.withAlphaComponent(0.09)
+    private var isPressedState = false
+    private var hoverColor: NSColor = NSColor.labelColor.withAlphaComponent(0.08)
 
     init(symbolName: String, fallbackTitle: String, accessibilityDescription: String) {
-        super.init(frame: NSRect(x: 0, y: 0, width: 22, height: 22))
+        super.init(frame: NSRect(x: 0, y: 0, width: 24, height: 24))
         isBordered = false
         bezelStyle = .regularSquare
         focusRingType = .none
         wantsLayer = true
-        layer?.cornerRadius = 6
+        layer?.cornerRadius = 12
         layer?.cornerCurve = .continuous
 
         if let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: accessibilityDescription) {
-            let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+            let config = NSImage.SymbolConfiguration(pointSize: 10.5, weight: .semibold)
             image = symbol.withSymbolConfiguration(config) ?? symbol
             imagePosition = .imageOnly
         } else {
@@ -40,7 +41,7 @@ final class GlassAccessoryButton: NSButton {
     }
 
     override var intrinsicContentSize: NSSize {
-        NSSize(width: 22, height: 22)
+        NSSize(width: 24, height: 24)
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
@@ -51,10 +52,15 @@ final class GlassAccessoryButton: NSButton {
         false
     }
 
+    override func layout() {
+        super.layout()
+        updateVisualState(animated: false)
+    }
+
     func applyTheme(_ theme: ResolvedGlassTheme) {
         contentTintColor = theme.accessoryTintColor
         hoverColor = theme.hoverFillColor
-        updateHoverLayer()
+        updateVisualState(animated: false)
     }
 
     override func updateTrackingAreas() {
@@ -75,25 +81,76 @@ final class GlassAccessoryButton: NSButton {
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
         isHovered = true
-        updateHoverLayer()
+        updateVisualState(animated: true)
     }
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
         isHovered = false
-        updateHoverLayer()
+        isPressedState = false
+        updateVisualState(animated: true)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        isPressedState = true
+        updateVisualState(animated: true)
+        super.mouseDown(with: event)
+        isPressedState = false
+        updateVisualState(animated: true)
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        updateHoverLayer()
+        updateVisualState(animated: false)
     }
 
-    private func updateHoverLayer() {
-        let shouldShow = isHovered && isEnabled
+    private func updateVisualState(animated: Bool) {
+        let shouldShowHover = (isHovered || isPressedState) && isEnabled
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = shouldShow ? hoverColor.cgColor : nil
+            layer?.backgroundColor = shouldShowHover ? hoverColor.cgColor : nil
         }
+
+        guard let layer else { return }
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let targetScale: CGFloat = if reduceMotion || !isEnabled {
+            1.0
+        } else if isPressedState {
+            LiquidGlassTokens.Motion.iconPressScale
+        } else if isHovered {
+            LiquidGlassTokens.Motion.iconHoverScale
+        } else {
+            1.0
+        }
+
+        let targetTransform = centeredScaleTransform(scale: targetScale)
+        let currentTransform = layer.presentation()?.transform ?? layer.transform
+        layer.transform = targetTransform
+
+        guard animated && !reduceMotion && bounds.width > 0 else {
+            layer.removeAnimation(forKey: "iconMotion")
+            return
+        }
+
+        let anim = CABasicAnimation(keyPath: "transform")
+        anim.fromValue = NSValue(caTransform3D: currentTransform)
+        anim.toValue = NSValue(caTransform3D: targetTransform)
+        anim.duration = isPressedState
+            ? LiquidGlassTokens.Motion.iconPressDuration
+            : LiquidGlassTokens.Motion.iconHoverDuration
+        anim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.add(anim, forKey: "iconMotion")
+    }
+
+    private func centeredScaleTransform(scale: CGFloat) -> CATransform3D {
+        guard abs(scale - 1.0) > 0.0001, bounds.width > 0, bounds.height > 0 else {
+            return CATransform3DIdentity
+        }
+        var transform = CATransform3DIdentity
+        transform = CATransform3DTranslate(transform, bounds.midX, bounds.midY, 0)
+        transform = CATransform3DScale(transform, scale, scale, 1)
+        transform = CATransform3DTranslate(transform, -bounds.midX, -bounds.midY, 0)
+        return transform
     }
 
     @objc private func handleClick(_ sender: Any?) {
@@ -111,11 +168,11 @@ final class SelectionPillHostView: NSView {
 
     private var lastFillColor: NSColor?
     private var lastBorderColor: NSColor?
+    private var lastBorderWidth: CGFloat = 0.5
     private var lastShadowColor: NSColor?
     private var lastShadowRadius: CGFloat = 0
     private var lastShadowOffset: CGSize = .zero
     private var lastUsesSpecularSheen: Bool = false
-    private var lastTargetRect: CGRect = .zero
 
     override var isFlipped: Bool { flippedFlag }
 
@@ -157,6 +214,7 @@ final class SelectionPillHostView: NSView {
         applyColors(
             fillColor: fill,
             borderColor: lastBorderColor,
+            borderWidth: lastBorderWidth,
             shadowColor: lastShadowColor,
             shadowRadius: lastShadowRadius,
             shadowOffset: lastShadowOffset,
@@ -169,6 +227,7 @@ final class SelectionPillHostView: NSView {
         cornerRadius: CGFloat,
         fillColor: NSColor,
         borderColor: NSColor?,
+        borderWidth: CGFloat = 0.5,
         shadowColor: NSColor? = nil,
         shadowRadius: CGFloat = 0,
         shadowOffset: CGSize = .zero,
@@ -179,11 +238,11 @@ final class SelectionPillHostView: NSView {
 
         lastFillColor = fillColor
         lastBorderColor = borderColor
+        lastBorderWidth = borderWidth
         lastShadowColor = shadowColor
         lastShadowRadius = shadowRadius
         lastShadowOffset = shadowOffset
         lastUsesSpecularSheen = usesSpecularSheen
-        lastTargetRect = targetRect
 
         guard !targetRect.isEmpty, targetRect.width > 0, targetRect.height > 0 else {
             hidePill()
@@ -219,6 +278,7 @@ final class SelectionPillHostView: NSView {
         applyColors(
             fillColor: fillColor,
             borderColor: borderColor,
+            borderWidth: borderWidth,
             shadowColor: shadowColor,
             shadowRadius: shadowRadius,
             shadowOffset: shadowOffset,
@@ -240,24 +300,24 @@ final class SelectionPillHostView: NSView {
         posAnim.fromValue = fromPosition
         posAnim.toValue = targetPosition
         posAnim.mass = 1.0
-        posAnim.stiffness = 420
-        posAnim.damping = 34
+        posAnim.stiffness = 480
+        posAnim.damping = 36
         posAnim.duration = posAnim.settlingDuration
 
         let boundsAnim = CASpringAnimation(keyPath: "bounds")
         boundsAnim.fromValue = fromBounds
         boundsAnim.toValue = targetBounds
         boundsAnim.mass = 1.0
-        boundsAnim.stiffness = 420
-        boundsAnim.damping = 34
+        boundsAnim.stiffness = 480
+        boundsAnim.damping = 36
         boundsAnim.duration = boundsAnim.settlingDuration
 
         let childPosAnim = CASpringAnimation(keyPath: "position")
         childPosAnim.fromValue = fromChildCenter
         childPosAnim.toValue = childCenter
         childPosAnim.mass = 1.0
-        childPosAnim.stiffness = 420
-        childPosAnim.damping = 34
+        childPosAnim.stiffness = 480
+        childPosAnim.damping = 36
         childPosAnim.duration = childPosAnim.settlingDuration
 
         pillShadowLayer.add(posAnim, forKey: "pillPosition")
@@ -281,6 +341,7 @@ final class SelectionPillHostView: NSView {
     private func applyColors(
         fillColor: NSColor,
         borderColor: NSColor?,
+        borderWidth: CGFloat,
         shadowColor: NSColor?,
         shadowRadius: CGFloat,
         shadowOffset: CGSize,
@@ -291,7 +352,7 @@ final class SelectionPillHostView: NSView {
             pillShadowLayer.backgroundColor = fillColor.cgColor
             if let borderColor {
                 pillShadowLayer.borderColor = borderColor.cgColor
-                pillShadowLayer.borderWidth = 1.0
+                pillShadowLayer.borderWidth = borderWidth
             } else {
                 pillShadowLayer.borderColor = nil
                 pillShadowLayer.borderWidth = 0
@@ -306,7 +367,7 @@ final class SelectionPillHostView: NSView {
                 pillShadowLayer.shadowRadius = 0
             }
             if usesSpecularSheen {
-                let topAlpha: CGFloat = isDark ? 0.20 : 0.65
+                let topAlpha: CGFloat = isDark ? 0.18 : 0.62
                 let midAlpha: CGFloat = isDark ? 0.04 : 0.14
                 specularLayer.colors = [
                     NSColor.white.withAlphaComponent(topAlpha).cgColor,
@@ -341,6 +402,9 @@ final class PreeditHeaderView: NSView {
     private var trailingConstraint: NSLayoutConstraint!
     private var topConstraint: NSLayoutConstraint!
     private var currentSeparatorColor: NSColor = .separatorColor
+    private var lastPreedit: String = ""
+    private var lastCaretPosition: Int = 0
+    private var lastTheme: ResolvedGlassTheme?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -378,9 +442,9 @@ final class PreeditHeaderView: NSView {
             leadingConstraint,
             trailingConstraint,
             separatorView.topAnchor.constraint(equalTo: rowStack.bottomAnchor, constant: 5),
-            separatorView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            separatorView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            separatorView.heightAnchor.constraint(equalToConstant: 1),
+            separatorView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            separatorView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            separatorView.heightAnchor.constraint(equalToConstant: 0.5),
             separatorView.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
     }
@@ -397,6 +461,10 @@ final class PreeditHeaderView: NSView {
         showsCollapseButton: Bool,
         onCollapse: (() -> Void)?
     ) {
+        lastPreedit = preedit
+        lastCaretPosition = caretPosition
+        lastTheme = theme
+
         topConstraint.constant = theme.panelInsets.top
         leadingConstraint.constant = theme.panelInsets.left + 2
         trailingConstraint.constant = -(theme.panelInsets.right + 2)
@@ -418,6 +486,13 @@ final class PreeditHeaderView: NSView {
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         applySeparatorColor()
+        if let lastTheme {
+            textField.attributedStringValue = buildAttributedPreedit(
+                preedit: lastPreedit,
+                caretPosition: lastCaretPosition,
+                theme: lastTheme
+            )
+        }
     }
 
     private func applySeparatorColor() {
@@ -440,41 +515,36 @@ final class PreeditHeaderView: NSView {
 
         let prefix = String(preedit[..<splitIndex])
         let suffix = String(preedit[splitIndex...])
+        let glassShadow = GlassTextShadowHelper.makeShadow(
+            for: effectiveAppearance,
+            enabled: theme.usesGlassTextShadow
+        )
+
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingHead
+
+        func makeAttributes(color: NSColor) -> [NSAttributedString.Key: Any] {
+            var attrs: [NSAttributedString.Key: Any] = [
+                .font: theme.preeditFont,
+                .foregroundColor: color,
+                .paragraphStyle: paragraph
+            ]
+            if let glassShadow {
+                attrs[.shadow] = glassShadow
+            }
+            return attrs
+        }
 
         let result = NSMutableAttributedString()
         if !prefix.isEmpty {
-            result.append(NSAttributedString(
-                string: prefix,
-                attributes: [
-                    .font: theme.preeditFont,
-                    .foregroundColor: theme.preeditTextColor
-                ]
-            ))
+            result.append(NSAttributedString(string: prefix, attributes: makeAttributes(color: theme.preeditTextColor)))
         }
 
         if !suffix.isEmpty {
-            result.append(NSAttributedString(
-                string: "▏",
-                attributes: [
-                    .font: theme.preeditFont,
-                    .foregroundColor: theme.preeditHighlightedColor
-                ]
-            ))
-            result.append(NSAttributedString(
-                string: suffix,
-                attributes: [
-                    .font: theme.preeditFont,
-                    .foregroundColor: theme.preeditTextColor.withAlphaComponent(0.72)
-                ]
-            ))
+            result.append(NSAttributedString(string: "▏", attributes: makeAttributes(color: theme.preeditHighlightedColor)))
+            result.append(NSAttributedString(string: suffix, attributes: makeAttributes(color: theme.preeditTextColor.withAlphaComponent(0.72))))
         } else if !prefix.isEmpty {
-            result.append(NSAttributedString(
-                string: "▏",
-                attributes: [
-                    .font: theme.preeditFont,
-                    .foregroundColor: theme.preeditHighlightedColor.withAlphaComponent(0.70)
-                ]
-            ))
+            result.append(NSAttributedString(string: "▏", attributes: makeAttributes(color: theme.preeditHighlightedColor.withAlphaComponent(0.72))))
         }
 
         return result
@@ -493,6 +563,7 @@ final class CandidateItemView: NSView {
     var onSelect: ((Int) -> Void)?
     var onDelete: ((Int) -> Void)?
 
+    private let displayNumber: Int
     private let style: ItemStyle
     private let contentStack = NSStackView()
     private let numberLabel = NSTextField(labelWithString: "")
@@ -514,6 +585,7 @@ final class CandidateItemView: NSView {
         isHighlighted: Bool,
         theme: ResolvedGlassTheme
     ) {
+        self.displayNumber = displayNumber
         self.candidate = candidate
         self.style = style
         self.isHighlighted = isHighlighted
@@ -535,20 +607,13 @@ final class CandidateItemView: NSView {
         contentStack.edgeInsets = theme.itemPadding
         contentStack.translatesAutoresizingMaskIntoConstraints = false
 
-        numberLabel.stringValue = "\(displayNumber)"
         numberLabel.maximumNumberOfLines = 1
         numberLabel.lineBreakMode = .byClipping
 
-        wordLabel.stringValue = candidate.text
         wordLabel.maximumNumberOfLines = 1
 
-        if let comment = candidate.comment, !comment.isEmpty {
-            commentLabel.stringValue = comment
-            commentLabel.isHidden = false
-        } else {
-            commentLabel.stringValue = ""
-            commentLabel.isHidden = true
-        }
+        let hasComment = !(candidate.comment ?? "").isEmpty
+        commentLabel.isHidden = !hasComment
         commentLabel.maximumNumberOfLines = 1
 
         switch style {
@@ -564,7 +629,7 @@ final class CandidateItemView: NSView {
 
             contentStack.addArrangedSubview(numberLabel)
             contentStack.addArrangedSubview(wordLabel)
-            if !commentLabel.isHidden {
+            if hasComment {
                 contentStack.addArrangedSubview(commentLabel)
             }
 
@@ -590,7 +655,7 @@ final class CandidateItemView: NSView {
             contentStack.addArrangedSubview(numberLabel)
             contentStack.addArrangedSubview(wordLabel)
             contentStack.addArrangedSubview(spacerView)
-            if !commentLabel.isHidden {
+            if hasComment {
                 contentStack.addArrangedSubview(commentLabel)
             }
 
@@ -614,7 +679,7 @@ final class CandidateItemView: NSView {
 
             contentStack.addArrangedSubview(numberLabel)
             contentStack.addArrangedSubview(wordLabel)
-            if !commentLabel.isHidden {
+            if hasComment {
                 contentStack.addArrangedSubview(commentLabel)
             }
 
@@ -720,24 +785,81 @@ final class CandidateItemView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        applyLabelStyling()
         updateHoverLayer()
     }
 
     func setHighlighted(_ highlighted: Bool, theme: ResolvedGlassTheme) {
         isHighlighted = highlighted
         currentTheme = theme
-
-        numberLabel.font = theme.labelFont
-        numberLabel.textColor = highlighted ? theme.highlightedLabelTextColor : theme.labelTextColor
-
-        wordLabel.font = highlighted ? theme.highlightedCandidateFont : theme.candidateFont
-        wordLabel.textColor = highlighted ? theme.highlightedCandidateTextColor : theme.candidateTextColor
-
-        commentLabel.font = theme.commentFont
-        commentLabel.textColor = highlighted ? theme.highlightedCommentTextColor : theme.commentTextColor
-
         hoverLayer.cornerRadius = theme.selectionCornerRadius
+        applyLabelStyling()
         updateHoverLayer()
+    }
+
+    private func applyLabelStyling() {
+        guard let theme = currentTheme else { return }
+
+        let shadowEnabled = isHighlighted
+            ? theme.highlightedUsesGlassTextShadow
+            : theme.usesGlassTextShadow
+        let textShadow = GlassTextShadowHelper.makeShadow(
+            for: effectiveAppearance,
+            enabled: shadowEnabled
+        )
+
+        numberLabel.attributedStringValue = makeStyledText(
+            "\(displayNumber)",
+            font: theme.labelFont,
+            color: isHighlighted ? theme.highlightedLabelTextColor : theme.labelTextColor,
+            alignment: style == .horizontal ? .natural : .right,
+            lineBreakMode: .byClipping,
+            shadow: textShadow
+        )
+
+        wordLabel.attributedStringValue = makeStyledText(
+            candidate.text,
+            font: isHighlighted ? theme.highlightedCandidateFont : theme.candidateFont,
+            color: isHighlighted ? theme.highlightedCandidateTextColor : theme.candidateTextColor,
+            alignment: .natural,
+            lineBreakMode: .byTruncatingTail,
+            shadow: textShadow
+        )
+
+        if let comment = candidate.comment, !comment.isEmpty {
+            commentLabel.attributedStringValue = makeStyledText(
+                comment,
+                font: theme.commentFont,
+                color: isHighlighted ? theme.highlightedCommentTextColor : theme.commentTextColor,
+                alignment: style == .vertical ? .right : .natural,
+                lineBreakMode: .byTruncatingTail,
+                shadow: textShadow
+            )
+        } else {
+            commentLabel.stringValue = ""
+        }
+    }
+
+    private func makeStyledText(
+        _ string: String,
+        font: NSFont,
+        color: NSColor,
+        alignment: NSTextAlignment,
+        lineBreakMode: NSLineBreakMode,
+        shadow: NSShadow?
+    ) -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = alignment
+        paragraph.lineBreakMode = lineBreakMode
+        var attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: color,
+            .paragraphStyle: paragraph
+        ]
+        if let shadow {
+            attrs[.shadow] = shadow
+        }
+        return NSAttributedString(string: string, attributes: attrs)
     }
 
     private func updateHoverLayer() {
@@ -800,29 +922,29 @@ final class HorizontalCandidateBarView: NSView {
 
         accessoryDivider.wantsLayer = true
         accessoryDivider.translatesAutoresizingMaskIntoConstraints = false
-        accessoryDivider.layer?.cornerRadius = 0.5
+        accessoryDivider.layer?.cornerRadius = 0.25
 
         accessoryStack.orientation = .horizontal
         accessoryStack.alignment = .centerY
         accessoryStack.spacing = 2
         accessoryStack.translatesAutoresizingMaskIntoConstraints = false
         accessoryStack.addArrangedSubview(accessoryDivider)
-        accessoryStack.setCustomSpacing(5, after: accessoryDivider)
+        accessoryStack.setCustomSpacing(6, after: accessoryDivider)
         accessoryStack.addArrangedSubview(prevButton)
         accessoryStack.addArrangedSubview(nextButton)
         accessoryStack.addArrangedSubview(expandButton)
 
-        topConstraint = barStack.topAnchor.constraint(equalTo: topAnchor, constant: 7)
-        bottomConstraint = barStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7)
-        leadingConstraint = barStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 11)
-        trailingConstraint = barStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -11)
+        topConstraint = barStack.topAnchor.constraint(equalTo: topAnchor, constant: 6)
+        bottomConstraint = barStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6)
+        leadingConstraint = barStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10)
+        trailingConstraint = barStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10)
 
         NSLayoutConstraint.activate([
             pillHostView.topAnchor.constraint(equalTo: topAnchor),
             pillHostView.bottomAnchor.constraint(equalTo: bottomAnchor),
             pillHostView.leadingAnchor.constraint(equalTo: leadingAnchor),
             pillHostView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            accessoryDivider.widthAnchor.constraint(equalToConstant: 1),
+            accessoryDivider.widthAnchor.constraint(equalToConstant: 0.5),
             accessoryDivider.heightAnchor.constraint(equalToConstant: 14),
             topConstraint,
             bottomConstraint,
@@ -950,6 +1072,7 @@ final class HorizontalCandidateBarView: NSView {
             cornerRadius: concentricRadius,
             fillColor: theme.selectionFillColor,
             borderColor: theme.selectionBorderColor,
+            borderWidth: theme.selectionBorderWidth,
             shadowColor: theme.selectionShadowColor,
             shadowRadius: theme.selectionShadowRadius,
             shadowOffset: theme.selectionShadowOffset,
@@ -959,7 +1082,7 @@ final class HorizontalCandidateBarView: NSView {
     }
 
     private func applyDividerColor() {
-        let color = (currentTheme?.separatorColor ?? .separatorColor).withAlphaComponent(0.65)
+        let color = (currentTheme?.separatorColor ?? .separatorColor).withAlphaComponent(0.75)
         effectiveAppearance.performAsCurrentDrawingAppearance {
             accessoryDivider.layer?.backgroundColor = color.cgColor
         }
@@ -1024,10 +1147,10 @@ final class VerticalCandidateListView: NSView {
         mainStack.addArrangedSubview(footerStack)
         addSubview(mainStack)
 
-        topConstraint = mainStack.topAnchor.constraint(equalTo: topAnchor, constant: 7)
-        bottomConstraint = mainStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -7)
-        leadingConstraint = mainStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 11)
-        trailingConstraint = mainStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -11)
+        topConstraint = mainStack.topAnchor.constraint(equalTo: topAnchor, constant: 6)
+        bottomConstraint = mainStack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6)
+        leadingConstraint = mainStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10)
+        trailingConstraint = mainStack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10)
 
         NSLayoutConstraint.activate([
             pillHostView.topAnchor.constraint(equalTo: topAnchor),
@@ -1159,6 +1282,7 @@ final class VerticalCandidateListView: NSView {
             cornerRadius: concentricRadius,
             fillColor: theme.selectionFillColor,
             borderColor: theme.selectionBorderColor,
+            borderWidth: theme.selectionBorderWidth,
             shadowColor: theme.selectionShadowColor,
             shadowRadius: theme.selectionShadowRadius,
             shadowOffset: theme.selectionShadowOffset,
@@ -1270,6 +1394,7 @@ final class FlippedGridDocumentView: NSView {
             cornerRadius: min(theme.selectionCornerRadius, targetRect.height / 2.0),
             fillColor: theme.selectionFillColor,
             borderColor: theme.selectionBorderColor,
+            borderWidth: theme.selectionBorderWidth,
             shadowColor: theme.selectionShadowColor,
             shadowRadius: theme.selectionShadowRadius,
             shadowOffset: theme.selectionShadowOffset,
@@ -1364,10 +1489,10 @@ final class ExpandableCandidateGridView: NSView {
             collapseButton.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
             summaryLabel.trailingAnchor.constraint(lessThanOrEqualTo: collapseButton.leadingAnchor, constant: -8),
 
-            topSeparator.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 8),
-            topSeparator.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -8),
+            topSeparator.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 10),
+            topSeparator.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -10),
             topSeparator.bottomAnchor.constraint(equalTo: topBar.bottomAnchor),
-            topSeparator.heightAnchor.constraint(equalToConstant: 1),
+            topSeparator.heightAnchor.constraint(equalToConstant: 0.5),
 
             scrollView.topAnchor.constraint(equalTo: topBar.bottomAnchor),
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -1492,6 +1617,8 @@ final class PanelContentHostView: NSView {
 
     private let rootStack = NSStackView()
     private let depthVeilLayer = CAGradientLayer()
+    private let rimOverlayView = TopLitRimOverlayView(frame: .zero)
+
     let preeditHeaderView = PreeditHeaderView(frame: .zero)
     let horizontalView = HorizontalCandidateBarView(frame: .zero)
     let verticalView = VerticalCandidateListView(frame: .zero)
@@ -1502,9 +1629,13 @@ final class PanelContentHostView: NSView {
     private var scrollDeltaAccumulator: CGFloat = 0
 
     private var faithfulBackgroundColor: NSColor?
-    private var surfaceBorderColor: NSColor?
-    private var surfaceBorderWidth: CGFloat = 0
+    private var faithfulBorderColor: NSColor?
+    private var faithfulBorderWidth: CGFloat = 0.75
+    private var solidFallbackBackgroundColor: NSColor?
+    private var separatedTintOverlayColor: NSColor?
     private var usesNativeGlassDepthOverlay: Bool = true
+    private var isClearGlass: Bool = false
+    private var increaseContrast: Bool = false
     private var surfaceCornerRadius: CGFloat = 18
 
     var onScrollPage: ((Bool) -> Void)?
@@ -1527,11 +1658,17 @@ final class PanelContentHostView: NSView {
         rootStack.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(rootStack)
+        addSubview(rimOverlayView)
         NSLayoutConstraint.activate([
             rootStack.topAnchor.constraint(equalTo: topAnchor),
             rootStack.bottomAnchor.constraint(equalTo: bottomAnchor),
             rootStack.leadingAnchor.constraint(equalTo: leadingAnchor),
-            rootStack.trailingAnchor.constraint(equalTo: trailingAnchor)
+            rootStack.trailingAnchor.constraint(equalTo: trailingAnchor),
+
+            rimOverlayView.topAnchor.constraint(equalTo: topAnchor),
+            rimOverlayView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            rimOverlayView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            rimOverlayView.trailingAnchor.constraint(equalTo: trailingAnchor)
         ])
     }
 
@@ -1591,9 +1728,13 @@ final class PanelContentHostView: NSView {
 
     func applySurface(theme: ResolvedGlassTheme, cornerRadius: CGFloat) {
         faithfulBackgroundColor = theme.faithfulBackgroundColor
-        surfaceBorderColor = theme.surfaceBorderColor
-        surfaceBorderWidth = theme.surfaceBorderWidth
+        faithfulBorderColor = theme.faithfulBorderColor
+        faithfulBorderWidth = theme.faithfulBorderWidth
+        solidFallbackBackgroundColor = theme.solidFallbackBackgroundColor
+        separatedTintOverlayColor = theme.separatedTintOverlayColor
         usesNativeGlassDepthOverlay = theme.usesNativeGlassDepthOverlay
+        isClearGlass = theme.isClearGlass
+        increaseContrast = theme.increaseContrast
         surfaceCornerRadius = cornerRadius
         updateSurfaceLayer()
     }
@@ -1653,30 +1794,80 @@ final class PanelContentHostView: NSView {
         layer.cornerRadius = surfaceCornerRadius
         layer.cornerCurve = .continuous
         layer.masksToBounds = true
+        layer.borderWidth = 0
+        layer.borderColor = nil
         depthVeilLayer.frame = bounds
-        depthVeilLayer.isHidden = !usesNativeGlassDepthOverlay
 
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            layer.backgroundColor = faithfulBackgroundColor?.cgColor
-            layer.borderColor = surfaceBorderColor?.cgColor
-            if usesNativeGlassDepthOverlay {
-                if isDark {
-                    depthVeilLayer.colors = [
-                        NSColor.white.withAlphaComponent(0.11).cgColor,
-                        NSColor.clear.cgColor,
-                        NSColor.black.withAlphaComponent(0.10).cgColor
-                    ]
-                } else {
-                    depthVeilLayer.colors = [
-                        NSColor.white.withAlphaComponent(0.34).cgColor,
-                        NSColor(srgbRed: 0.93, green: 0.96, blue: 0.99, alpha: 0.10).cgColor,
-                        NSColor(srgbRed: 0.84, green: 0.89, blue: 0.95, alpha: 0.16).cgColor
-                    ]
+
+            if let solidFallback = solidFallbackBackgroundColor {
+                layer.backgroundColor = solidFallback.cgColor
+                depthVeilLayer.isHidden = true
+                rimOverlayView.configure(
+                    cornerRadius: surfaceCornerRadius,
+                    increaseContrast: increaseContrast
+                )
+            } else if let faithfulBg = faithfulBackgroundColor {
+                layer.backgroundColor = faithfulBg.cgColor
+                depthVeilLayer.isHidden = true
+                rimOverlayView.configure(
+                    cornerRadius: surfaceCornerRadius,
+                    increaseContrast: increaseContrast,
+                    customBorderColor: faithfulBorderColor,
+                    customBorderWidth: faithfulBorderWidth
+                )
+            } else if let separatedTint = separatedTintOverlayColor {
+                layer.backgroundColor = nil
+                depthVeilLayer.isHidden = false
+                let baseAlpha = separatedTint.alphaComponent
+                depthVeilLayer.colors = [
+                    separatedTint.withAlphaComponent(min(0.68, baseAlpha * 1.08)).cgColor,
+                    separatedTint.withAlphaComponent(baseAlpha * 0.94).cgColor,
+                    separatedTint.withAlphaComponent(max(0.16, baseAlpha * 0.86)).cgColor
+                ]
+                rimOverlayView.configure(
+                    cornerRadius: surfaceCornerRadius,
+                    increaseContrast: increaseContrast
+                )
+            } else {
+                layer.backgroundColor = nil
+                depthVeilLayer.isHidden = !usesNativeGlassDepthOverlay
+                if usesNativeGlassDepthOverlay {
+                    if isClearGlass {
+                        if isDark {
+                            depthVeilLayer.colors = [
+                                NSColor.black.withAlphaComponent(0.20).cgColor,
+                                NSColor.black.withAlphaComponent(0.14).cgColor,
+                                NSColor.black.withAlphaComponent(LiquidGlassTokens.Glass.islandFloorTintDefault).cgColor
+                            ]
+                        } else {
+                            depthVeilLayer.colors = [
+                                NSColor.white.withAlphaComponent(0.22).cgColor,
+                                NSColor.white.withAlphaComponent(0.03).cgColor,
+                                NSColor.clear.cgColor
+                            ]
+                        }
+                    } else if isDark {
+                        depthVeilLayer.colors = [
+                            NSColor.white.withAlphaComponent(0.10).cgColor,
+                            NSColor.clear.cgColor,
+                            NSColor.black.withAlphaComponent(0.09).cgColor
+                        ]
+                    } else {
+                        depthVeilLayer.colors = [
+                            NSColor.white.withAlphaComponent(0.36).cgColor,
+                            NSColor(srgbRed: 0.94, green: 0.96, blue: 0.99, alpha: 0.08).cgColor,
+                            NSColor(srgbRed: 0.86, green: 0.90, blue: 0.96, alpha: 0.14).cgColor
+                        ]
+                    }
                 }
+                rimOverlayView.configure(
+                    cornerRadius: surfaceCornerRadius,
+                    increaseContrast: increaseContrast
+                )
             }
         }
-        layer.borderWidth = surfaceBorderColor != nil ? surfaceBorderWidth : 0
         CATransaction.commit()
     }
 }

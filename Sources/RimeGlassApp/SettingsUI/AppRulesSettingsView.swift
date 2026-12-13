@@ -19,26 +19,46 @@ struct AppRulesSettingsView: View {
     var body: some View {
         let rules = SettingsConfigBridge.currentConfig.appRules
 
-        Form {
-            Section("添加应用规则") {
-                HStack(spacing: 10) {
+        ScrollView {
+            VStack(spacing: LiquidGlassTokens.Space.s4) {
+                addRuleCard
+                configuredRulesCard(rules: rules)
+                resetRulesFooter
+            }
+            .frame(maxWidth: LiquidGlassTokens.Window.contentMaxWidth)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, LiquidGlassTokens.Space.s5)
+            .padding(.vertical, LiquidGlassTokens.Space.s4)
+        }
+    }
+
+    private var addRuleCard: some View {
+        LiquidGlassSectionCard("添加应用规则", systemImage: "plus.app") {
+            VStack(alignment: .leading, spacing: LiquidGlassTokens.Space.s3) {
+                HStack(spacing: LiquidGlassTokens.Space.s2_5) {
                     TextField("应用名称（例如：备忘录）", text: $newDisplayName)
                         .textFieldStyle(.roundedBorder)
 
                     TextField("Bundle ID（例如：com.apple.Notes）", text: $newBundleIdentifier)
                         .textFieldStyle(.roundedBorder)
-                        .font(.callout.monospaced())
+                        .font(.system(size: 12, design: .monospaced))
 
-                    Button("从 .app 选择…") {
-                        pickApplicationBundle()
+                    LiquidGlassGroup {
+                        Button("从 .app 选择…") {
+                            pickApplicationBundle()
+                        }
+                        .buttonStyle(LiquidGlassActionButtonStyle(.secondary))
                     }
                 }
+
+                LiquidGlassHairlineDivider()
 
                 HStack(spacing: 14) {
                     Toggle("初始英文", isOn: $newInitialAsciiMode)
 
                     HStack(spacing: 4) {
                         Text("窗内编码")
+                            .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                         Picker("窗内编码", selection: $newPreeditOverride) {
                             ForEach(preeditChoices, id: \.self) { choice in
@@ -47,73 +67,102 @@ struct AppRulesSettingsView: View {
                         }
                         .labelsHidden()
                         .pickerStyle(.menu)
-                        .frame(width: 112)
+                        .frame(width: 108)
                     }
 
                     Toggle("自动空格", isOn: $newAutoSpaceEnabled)
                     Toggle("Vim Esc", isOn: $newVimEscAutoAscii)
                 }
+                .font(.system(size: 12.5))
+
+                LiquidGlassHairlineDivider()
 
                 HStack {
                     if let feedback = formFeedback {
                         Label(feedback.message, systemImage: feedback.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                            .font(.caption)
-                            .foregroundStyle(feedback.isError ? Color.orange : Color.green)
+                            .font(.system(size: 12))
+                            .foregroundStyle(feedback.isError ? LiquidGlassTokens.Accent.amber : LiquidGlassTokens.Accent.emerald)
                     }
                     Spacer()
-                    Button("添加规则") {
-                        addOrUpdateRule()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(newBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-
-            Section("已配置分应用策略（\(rules.count) 项）") {
-                if rules.isEmpty {
-                    Text("暂无分应用规则，所有应用将使用全局默认设置。")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(rules) { rule in
-                        ruleRow(rule)
-                    }
-                }
-            }
-
-            Section {
-                HStack {
-                    Text("激活目标应用时按 Bundle ID 精确匹配，未匹配的应用沿用全局习惯与编码配置。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("恢复默认应用规则") {
-                        SettingsConfigBridge.update { $0.appRules = AppRuleEngine.defaultRules }
-                        formFeedback = (false, "已恢复默认应用规则。")
+                    LiquidGlassGroup {
+                        Button("添加规则") {
+                            addOrUpdateRule()
+                        }
+                        .buttonStyle(LiquidGlassActionButtonStyle(.prominent))
+                        .disabled(newBundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                 }
             }
         }
-        .formStyle(.grouped)
+    }
+
+    private func configuredRulesCard(rules: [AppRule]) -> some View {
+        LiquidGlassSectionCard("已配置分应用策略", systemImage: "app.badge.checkmark") {
+            LiquidGlassStatusPill("共 \(rules.count) 项", dotColor: rules.isEmpty ? Color.secondary.opacity(0.6) : LiquidGlassTokens.Accent.blue)
+        } content: {
+            if rules.isEmpty {
+                Text("暂无分应用规则，所有应用将使用全局默认设置。")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 4)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(rules.enumerated()), id: \.element.id) { index, rule in
+                        if index > 0 {
+                            LiquidGlassHairlineDivider()
+                                .padding(.vertical, 6)
+                        }
+                        ruleRow(rule)
+                    }
+                }
+            }
+        }
+    }
+
+    private var resetRulesFooter: some View {
+        LiquidGlassSectionCard {
+            HStack(spacing: LiquidGlassTokens.Space.s3) {
+                Text("激活目标应用时按 Bundle ID 精确匹配，未匹配的应用沿用全局习惯与编码配置。")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                LiquidGlassGroup {
+                    Button("恢复默认应用规则") {
+                        SettingsConfigBridge.update { $0.appRules = AppRuleEngine.defaultRules }
+                        formFeedback = (false, "已恢复默认应用规则。")
+                    }
+                    .buttonStyle(LiquidGlassActionButtonStyle(.secondary))
+                }
+            }
+        }
     }
 
     @ViewBuilder
     private func ruleRow(_ rule: AppRule) -> some View {
         let bundleID = rule.bundleIdentifier
 
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(rule.displayName)
-                    .font(.headline)
-                Text(bundleID)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: LiquidGlassTokens.Space.s2) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(rule.displayName)
+                        .font(.system(size: 13.5, weight: .semibold))
+                    Text(bundleID)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+
                 Spacer()
+
                 Button(role: .destructive) {
                     deleteRule(bundleID: bundleID)
                 } label: {
                     Image(systemName: "trash")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(LiquidGlassTokens.Accent.coral)
+                        .padding(6)
+                        .contentShape(Circle())
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.plain)
                 .help("删除此规则")
             }
 
@@ -134,7 +183,7 @@ struct AppRulesSettingsView: View {
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
-                    .frame(width: 112)
+                    .frame(width: 108)
                 }
 
                 Toggle("自动空格", isOn: boolBinding(
@@ -149,6 +198,7 @@ struct AppRulesSettingsView: View {
                     set: { $0.vimEscAutoAscii = $1 }
                 ))
             }
+            .font(.system(size: 12))
             .controlSize(.small)
         }
         .padding(.vertical, 4)
