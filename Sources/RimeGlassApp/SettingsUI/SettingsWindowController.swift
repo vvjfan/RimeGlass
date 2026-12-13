@@ -102,7 +102,7 @@ struct SettingsRootView: View {
     }
 
     @ViewBuilder
-    private var detailView(for section: SettingsSection) -> some View {
+    private func detailView(for section: SettingsSection) -> some View {
         switch section {
         case .appearance:
             AppearanceSettingsView()
