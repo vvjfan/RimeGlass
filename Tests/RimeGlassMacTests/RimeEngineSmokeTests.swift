@@ -89,6 +89,7 @@ final class RimeEngineSmokeTests: XCTestCase {
         translator:
           dictionary: smoke
         """
+        let paddingEntries = (0..<250).map { "填充词\($0)\tzzz\t1" }.joined(separator: "\n")
         let smokeDictYaml = """
         ---
         name: smoke
@@ -99,6 +100,7 @@ final class RimeEngineSmokeTests: XCTestCase {
         拟好\tnihao\t50
         液态\tyetai\t100
         液态玻璃\tyetaiboli\t90
+        \(paddingEntries)
         """
         let smokeAltSchemaYaml = """
         schema:
@@ -134,6 +136,7 @@ final class RimeEngineSmokeTests: XCTestCase {
         sort: by_weight
         ...
         测试\tceshi\t100
+        \(paddingEntries)
         """
 
         try defaultYaml.write(to: sharedDir.appendingPathComponent("default.yaml"), atomically: true, encoding: .utf8)
