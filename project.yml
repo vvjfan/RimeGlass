@@ -8,6 +8,8 @@ options:
 packages:
   RimeGlassCore:
     path: Packages/RimeGlassCore
+  RimeGlassBridge:
+    path: Packages/RimeGlassBridge
   Librime:
     url: https://github.com/ghostflyby/librime-xcframework.git
     exactVersion: 1.18.0-pack.0.0.0
@@ -21,21 +23,6 @@ settings:
     ENABLE_USER_SCRIPT_SANDBOXING: NO
 
 targets:
-  RimeGlassBridge:
-    type: library.static
-    platform: macOS
-    deploymentTarget: "26.0"
-    sources:
-      - Sources/RimeGlassBridge
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.rimeglass.inputmethod.RimeGlassBridge
-    dependencies:
-      - package: Librime
-        product: Rime
-      - package: Librime
-        product: RimeOpenCCData
-
   RimeGlass:
     type: application
     platform: macOS
@@ -64,11 +51,10 @@ targets:
             cp -R "${PROJECT_DIR}/Resources/SharedSupport/rime-ice/"* "${SHARED_DEST}/"
           fi
     dependencies:
-      - target: RimeGlassBridge
+      - package: RimeGlassBridge
+        product: RimeGlassBridge
       - package: RimeGlassCore
         product: RimeGlassCore
-      - package: Librime
-        product: Rime
       - package: Librime
         product: RimeStatic
       - package: Librime
@@ -90,11 +76,10 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         OTHER_LDFLAGS: "$(inherited) -lc++"
     dependencies:
-      - target: RimeGlassBridge
+      - package: RimeGlassBridge
+        product: RimeGlassBridge
       - package: RimeGlassCore
         product: RimeGlassCore
-      - package: Librime
-        product: Rime
       - package: Librime
         product: RimeStatic
       - package: Librime

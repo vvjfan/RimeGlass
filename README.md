@@ -41,9 +41,10 @@ make test-core
 ## 工程结构
 
 ```text
-├── Packages/RimeGlassCore/     # 跨平台 Swift 6 核心逻辑（皮肤解析、应用规则、自动空格、配置持久化）
+├── Packages/
+│   ├── RimeGlassCore/          # 跨平台 Swift 6 核心逻辑（皮肤解析、应用规则、自动空格、配置持久化）
+│   └── RimeGlassBridge/        # librime 1.18.0 C-ABI Swift 安全封装
 ├── Sources/
-│   ├── RimeGlassBridge/        # librime 1.18.0 C-ABI Swift 安全封装
 │   └── RimeGlassApp/           # macOS 26 IMKInputController、纯 AppKit Liquid Glass 候选窗、SwiftUI 设置窗
 ├── Tests/RimeGlassMacTests/    # macOS librime 端到端集成冒烟测试
 ├── Packaging/                  # Info.plist 与 .pkg 安装包 postinstall 脚本

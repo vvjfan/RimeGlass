@@ -12,7 +12,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func show() {
         if let existing = window {
             existing.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
             return
         }
 
@@ -29,7 +29,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         self.window = newWindow
 
         newWindow.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
     }
 
     func windowWillClose(_ notification: Notification) {

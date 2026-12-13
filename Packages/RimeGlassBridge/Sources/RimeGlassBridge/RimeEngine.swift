@@ -3,6 +3,8 @@ import Rime
 import RimeOpenCCData
 import os
 
+public typealias RimeGlassSessionId = UInt
+
 public struct RimeCandidateItem: Sendable, Equatable {
     public let index: Int
     public let text: String
@@ -175,69 +177,69 @@ public final class RimeEngine: @unchecked Sendable {
         maintenanceActive = false
     }
 
-    public func createSession() -> RimeSessionId {
+    public func createSession() -> RimeGlassSessionId {
         lock.lock()
         defer { lock.unlock() }
         guard isStarted, let api else { return 0 }
-        return api.pointee.create_session()
+        return UInt(api.pointee.create_session())
     }
 
-    public func destroySession(_ sessionId: RimeSessionId) {
+    public func destroySession(_ sessionId: RimeGlassSessionId) {
         lock.lock()
         defer { lock.unlock() }
         guard isStarted, sessionId != 0, let api else { return }
-        _ = api.pointee.destroy_session(sessionId)
+        _ = api.pointee.destroy_session(RimeSessionId(sessionId))
     }
 
-    public func findSession(_ sessionId: RimeSessionId) -> Bool {
+    public func findSession(_ sessionId: RimeGlassSessionId) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         guard isStarted, sessionId != 0, let api else { return false }
-        return api.pointee.find_session(sessionId)
+        return api.pointee.find_session(RimeSessionId(sessionId))
     }
 
-    public func processKey(sessionId: RimeSessionId, keycode: Int32, modifiers: Int32) -> Bool {
+    public func processKey(sessionId: RimeGlassSessionId, keycode: Int32, modifiers: Int32) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         guard isStarted, !maintenanceActive, sessionId != 0, let api else { return false }
-        return api.pointee.process_key(sessionId, keycode, modifiers)
+        return api.pointee.process_key(RimeSessionId(sessionId), keycode, modifiers)
     }
 
-    public func clearComposition(sessionId: RimeSessionId) {
+    public func clearComposition(sessionId: RimeGlassSessionId) {
         lock.lock()
         defer { lock.unlock() }
         guard isStarted, sessionId != 0, let api else { return }
-        api.pointee.clear_composition(sessionId)
+        api.pointee.clear_composition(RimeSessionId(sessionId))
     }
 
-    public func commitComposition(sessionId: RimeSessionId) -> Bool {
+    public func commitComposition(sessionId: RimeGlassSessionId) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         guard isStarted, sessionId != 0, let api else { return false }
-        return api.pointee.commit_composition(sessionId)
+        return api.pointee.commit_composition(RimeSessionId(sessionId))
     }
 
-    public func consumeCommit(sessionId: RimeSessionId) -> String? {
+    public func consumeCommit(sessionId: RimeGlassSessionId) -> String? {
         lock.lock()
         defer { lock.unlock() }
         guard isStarted, sessionId != 0, let api else { return nil }
 
         var commit = RimeCommit()
         commit.data_size = Int32(MemoryLayout<RimeCommit>.size - MemoryLayout<Int32>.size)
-        guard api.pointee.get_commit(sessionId, &commit) else { return nil }
+        guard api.pointee.get_commit(RimeSessionId(sessionId), &commit) else { return nil }
         defer { _ = api.pointee.free_commit(&commit) }
         guard let textPtr = commit.text else { return nil }
         return String(cString: textPtr)
     }
 
-    public func contextSnapshot(sessionId: RimeSessionId) -> RimeContextSnapshot? {
+    public func contextSnapshot(sessionId: RimeGlassSessionId) -> RimeContextSnapshot? {
         lock.lock()
         defer { lock.unlock() }
         guard isStarted, sessionId != 0, let api else { return nil }
 
         var ctx = RimeContext()
         ctx.data_size = Int32(MemoryLayout<RimeContext>.size - MemoryLayout<Int32>.size)
-        guard api.pointee.get_context(sessionId, &ctx) else { return nil }
+        guard api.pointee.get_context(RimeSessionId(sessionId), &ctx) else { return nil }
         defer { _ = api.pointee.free_context(&ctx) }
 
         let preedit = ctx.composition.preedit.map { String(cString: $0) } ?? ""
@@ -269,14 +271,14 @@ public final class RimeEngine: @unchecked Sendable {
         )
     }
 
-    public func statusSnapshot(sessionId: RimeSessionId) -> RimeStatusSnapshot? {
+    public func statusSnapshot(sessionId: RimeGlassSessionId) -> RimeStatusSnapshot? {
         lock.lock()
         defer { lock.unlock() }
         guard isStarted, sessionId != 0, let api else { return nil }
 
         var status = RimeStatus()
         status.data_size = Int32(MemoryLayout<RimeStatus>.size - MemoryLayout<Int32>.size)
-        guard api.pointee.get_status(sessionId, &status) else { return nil }
+        guard api.pointee.get_status(RimeSessionId(sessionId), &status) else { return nil }
         defer { _ = api.pointee.free_status(&status) }
 
         return RimeStatusSnapshot(
@@ -291,13 +293,13 @@ public final class RimeEngine: @unchecked Sendable {
         )
     }
 
-    public func fetchCandidates(sessionId: RimeSessionId, fromIndex: Int, limit: Int) -> [RimeCandidateItem] {
+    public func fetchCandidates(sessionId: RimeGlassSessionId, fromIndex: Int, limit: Int) -> [RimeCandidateItem] {
         lock.lock()
         defer { lock.unlock() }
         guard isStarted, sessionId != 0, limit > 0, let api else { return [] }
 
         var iterator = RimeCandidateListIterator()
-        guard api.pointee.candidate_list_from_index(sessionId, &iterator, Int32(fromIndex)) else {
+        guard api.pointee.candidate_list_from_index(RimeSessionId(sessionId), &iterator, Int32(fromIndex)) else {
             return []
         }
         defer { api.pointee.candidate_list_end(&iterator) }
@@ -312,46 +314,46 @@ public final class RimeEngine: @unchecked Sendable {
         return items
     }
 
-    public func selectCandidate(sessionId: RimeSessionId, index: Int) -> Bool {
+    public func selectCandidate(sessionId: RimeGlassSessionId, index: Int) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         guard isStarted, sessionId != 0, index >= 0, let api else { return false }
-        return api.pointee.select_candidate(sessionId, size_t(index))
+        return api.pointee.select_candidate(RimeSessionId(sessionId), index)
     }
 
-    public func highlightCandidate(sessionId: RimeSessionId, index: Int) -> Bool {
+    public func highlightCandidate(sessionId: RimeGlassSessionId, index: Int) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         guard isStarted, sessionId != 0, index >= 0, let api else { return false }
-        return api.pointee.highlight_candidate(sessionId, size_t(index))
+        return api.pointee.highlight_candidate(RimeSessionId(sessionId), index)
     }
 
-    public func deleteCandidate(sessionId: RimeSessionId, index: Int) -> Bool {
+    public func deleteCandidate(sessionId: RimeGlassSessionId, index: Int) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         guard isStarted, sessionId != 0, index >= 0, let api else { return false }
-        return api.pointee.delete_candidate(sessionId, size_t(index))
+        return api.pointee.delete_candidate(RimeSessionId(sessionId), index)
     }
 
-    public func changePage(sessionId: RimeSessionId, backward: Bool) -> Bool {
+    public func changePage(sessionId: RimeGlassSessionId, backward: Bool) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         guard isStarted, sessionId != 0, let api else { return false }
-        return api.pointee.change_page(sessionId, backward)
+        return api.pointee.change_page(RimeSessionId(sessionId), backward)
     }
 
-    public func getOption(sessionId: RimeSessionId, name: String) -> Bool {
+    public func getOption(sessionId: RimeGlassSessionId, name: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         guard isStarted, sessionId != 0, let api else { return false }
-        return name.withCString { api.pointee.get_option(sessionId, $0) }
+        return name.withCString { api.pointee.get_option(RimeSessionId(sessionId), $0) }
     }
 
-    public func setOption(sessionId: RimeSessionId, name: String, value: Bool) {
+    public func setOption(sessionId: RimeGlassSessionId, name: String, value: Bool) {
         lock.lock()
         defer { lock.unlock() }
         guard isStarted, sessionId != 0, let api else { return }
-        name.withCString { api.pointee.set_option(sessionId, $0, value) }
+        name.withCString { api.pointee.set_option(RimeSessionId(sessionId), $0, value) }
     }
 
     public func deployWorkspace() -> Bool {

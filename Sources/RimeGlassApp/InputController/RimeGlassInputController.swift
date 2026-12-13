@@ -1,12 +1,11 @@
 import Carbon
 import Cocoa
 import InputMethodKit
-import Rime
 import RimeGlassBridge
 import RimeGlassCore
 
 final class RimeGlassInputController: IMKInputController {
-    private var sessionId: RimeSessionId = 0
+    private var sessionId: RimeGlassSessionId = 0
     private var activationEpoch: UInt64 = 0
     private var currentBundleID: String?
     private var tapDetector = ModifierTapDetector()
@@ -16,7 +15,8 @@ final class RimeGlassInputController: IMKInputController {
         super.activateServer(sender)
         activationEpoch &+= 1
         let client = sender as? IMKTextInput
-        currentBundleID = client?.bundleIdentifier()
+        let bundleID = client?.bundleIdentifier()
+        currentBundleID = bundleID
 
         if sessionId == 0 || !RimeEngine.shared.findSession(sessionId) {
             sessionId = RimeEngine.shared.createSession()
@@ -25,7 +25,7 @@ final class RimeGlassInputController: IMKInputController {
         let policy = MainActor.assumeIsolated {
             let config = (NSApp.delegate as? AppDelegate)?.frontendConfig ?? .default
             return AppRuleEngine(rules: config.appRules).policy(
-                for: currentBundleID,
+                for: bundleID,
                 globalPreeditMode: config.appearance.preeditMode,
                 globalAutoSpace: config.autoSpaceEnabled,
                 globalVimEscAutoAscii: config.vimEscAutoAscii
@@ -40,8 +40,9 @@ final class RimeGlassInputController: IMKInputController {
     override func deactivateServer(_ sender: Any!) {
         let expectedEpoch = activationEpoch
         commitComposition(sender)
+        let shouldHide = (expectedEpoch == activationEpoch)
         MainActor.assumeIsolated {
-            if expectedEpoch == activationEpoch {
+            if shouldHide {
                 CandidatePanelController.shared.hide()
             }
         }
@@ -103,15 +104,20 @@ final class RimeGlassInputController: IMKInputController {
     }
 
     override func menu() -> NSMenu! {
-        let menu = NSMenu(title: "RimeGlass")
-        let deployItem = NSMenuItem(title: "重新部署词库", action: #selector(triggerDeploy(_:)), keyEquivalent: "")
-        deployItem.target = self
-        menu.addItem(deployItem)
+        nonisolated(unsafe) let targetSelf = self
+        nonisolated(unsafe) var builtMenu: NSMenu!
+        MainActor.assumeIsolated {
+            let menu = NSMenu(title: "RimeGlass")
+            let deployItem = NSMenuItem(title: "重新部署词库", action: #selector(triggerDeploy(_:)), keyEquivalent: "")
+            deployItem.target = targetSelf
+            menu.addItem(deployItem)
 
-        let settingsItem = NSMenuItem(title: "RimeGlass 偏好设置…", action: #selector(openSettings(_:)), keyEquivalent: "")
-        settingsItem.target = self
-        menu.addItem(settingsItem)
-        return menu
+            let settingsItem = NSMenuItem(title: "RimeGlass 偏好设置…", action: #selector(openSettings(_:)), keyEquivalent: "")
+            settingsItem.target = targetSelf
+            menu.addItem(settingsItem)
+            builtMenu = menu
+        }
+        return builtMenu
     }
 
     @objc private func triggerDeploy(_ sender: Any?) {
@@ -159,10 +165,11 @@ final class RimeGlassInputController: IMKInputController {
             precedingText = client.attributedSubstring(from: queryRange)?.string
         }
 
+        let bundleID = currentBundleID
         let policy = MainActor.assumeIsolated {
             let config = (NSApp.delegate as? AppDelegate)?.frontendConfig ?? .default
             return AppRuleEngine(rules: config.appRules).policy(
-                for: currentBundleID,
+                for: bundleID,
                 globalPreeditMode: config.appearance.preeditMode,
                 globalAutoSpace: config.autoSpaceEnabled,
                 globalVimEscAutoAscii: config.vimEscAutoAscii

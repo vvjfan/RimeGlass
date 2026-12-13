@@ -1,6 +1,7 @@
 import Cocoa
 import InputMethodKit
 
+@MainActor
 @main
 enum RimeGlassLauncher {
     static func main() {
