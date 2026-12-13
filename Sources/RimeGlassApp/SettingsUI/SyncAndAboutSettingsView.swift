@@ -412,7 +412,7 @@ struct SyncAndAboutSettingsView: View {
     }
 
     @ViewBuilder
-    private func updaterStatusPill(for state: AppUpdateService.UpdateState) -> some View {
+    private func updaterStatusPill(for state: AppUpdateService.UpdateCheckState) -> some View {
         switch state {
         case .idle:
             LiquidGlassStatusPill("v\(shortVersionOnly)", dotColor: LiquidGlassTokens.Accent.blue)
