@@ -1,0 +1,216 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (without leading 'v', e.g. 0.1.0)"
+        required: true
+        default: "0.1.0"
+        type: string
+      channel:
+        description: "Sparkle update channel"
+        required: true
+        default: "stable"
+        type: choice
+        options:
+          - stable
+          - beta
+      publish_release:
+        description: "Create/update GitHub Release with .pkg, checksum, and appcast.xml"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-macos-pkg:
+    name: Build, Verify & Package RimeGlass (.pkg)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve release metadata
+        shell: bash
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            RAW_TAG="${{ github.ref_name }}"
+            VERSION="${RAW_TAG#v}"
+            TAG_NAME="$RAW_TAG"
+            PUBLISH_RELEASE="true"
+            if [[ "$VERSION" == *-* ]]; then
+              CHANNEL="beta"
+            else
+              CHANNEL="stable"
+            fi
+          else
+            RAW_VERSION="${{ inputs.version }}"
+            VERSION="${RAW_VERSION#v}"
+            TAG_NAME="v${VERSION}"
+            CHANNEL="${{ inputs.channel }}"
+            PUBLISH_RELEASE="${{ inputs.publish_release }}"
+          fi
+
+          BUILD_NUMBER="${{ github.run_number }}"
+          {
+            echo "RELEASE_VERSION=${VERSION}"
+            echo "RELEASE_TAG=${TAG_NAME}"
+            echo "RELEASE_CHANNEL=${CHANNEL}"
+            echo "RELEASE_BUILD=${BUILD_NUMBER}"
+            echo "PUBLISH_RELEASE=${PUBLISH_RELEASE}"
+          } >> "$GITHUB_ENV"
+
+          echo "Resolved release: version=${VERSION} build=${BUILD_NUMBER} tag=${TAG_NAME} channel=${CHANNEL} publish=${PUBLISH_RELEASE}"
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+      - name: Run RimeGlassCore unit tests
+        run: swift test --package-path Packages/RimeGlassCore
+
+      - name: Fetch pinned rime-ice snapshot and generate Xcode project
+        run: |
+          bash Scripts/fetch-rime-ice.sh
+          xcodegen generate
+
+      - name: Run RimeGlassMacTests
+        run: |
+          xcodebuild test \
+            -project RimeGlass.xcodeproj \
+            -scheme RimeGlassMacTests \
+            -configuration Release \
+            -destination 'platform=macOS,arch=arm64' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Configure optional Developer ID signing and notarization
+        env:
+          APP_P12_B64: ${{ secrets.APPLE_DEVELOPER_APP_P12_BASE64 }}
+          INSTALLER_P12_B64: ${{ secrets.APPLE_DEVELOPER_INSTALLER_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.APPLE_P12_PASSWORD }}
+          DEV_ID_APP_IDENTITY: ${{ secrets.APPLE_DEVELOPER_APP_IDENTITY }}
+          DEV_ID_INSTALLER_IDENTITY: ${{ secrets.APPLE_DEVELOPER_INSTALLER_IDENTITY }}
+          NOTARY_KEY_B64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          if [ -n "${APP_P12_B64:-}" ] && [ -n "${P12_PASSWORD:-}" ] && [ -n "${DEV_ID_APP_IDENTITY:-}" ]; then
+            KEYCHAIN_PATH="${RUNNER_TEMP}/rimeglass-signing.keychain-db"
+            KEYCHAIN_PASS="$(openssl rand -hex 24)"
+            security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+            echo "$APP_P12_B64" | base64 --decode > "${RUNNER_TEMP}/dev-app.p12"
+            security import "${RUNNER_TEMP}/dev-app.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+
+            if [ -n "${INSTALLER_P12_B64:-}" ] && [ -n "${DEV_ID_INSTALLER_IDENTITY:-}" ]; then
+              echo "$INSTALLER_P12_B64" | base64 --decode > "${RUNNER_TEMP}/dev-installer.p12"
+              security import "${RUNNER_TEMP}/dev-installer.p12" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+              echo "DEVELOPER_ID_INSTALLER=${DEV_ID_INSTALLER_IDENTITY}" >> "$GITHUB_ENV"
+            fi
+
+            security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+            echo "SIGNING_KEYCHAIN_PATH=${KEYCHAIN_PATH}" >> "$GITHUB_ENV"
+            echo "DEVELOPER_ID_APP=${DEV_ID_APP_IDENTITY}" >> "$GITHUB_ENV"
+            echo "Developer ID signing configured."
+          else
+            echo "Developer ID secrets not configured; falling back to ad-hoc unsigned .pkg build."
+          fi
+
+          if [ -n "${NOTARY_KEY_B64:-}" ] && [ -n "${NOTARY_KEY_ID:-}" ] && [ -n "${NOTARY_ISSUER_ID:-}" ]; then
+            NOTARY_KEY_FILE="${RUNNER_TEMP}/AuthKey_${NOTARY_KEY_ID}.p8"
+            echo "$NOTARY_KEY_B64" | base64 --decode > "$NOTARY_KEY_FILE"
+            chmod 600 "$NOTARY_KEY_FILE"
+            {
+              echo "APPLE_NOTARY_KEY_PATH=${NOTARY_KEY_FILE}"
+              echo "APPLE_NOTARY_KEY_ID=${NOTARY_KEY_ID}"
+              echo "APPLE_NOTARY_ISSUER_ID=${NOTARY_ISSUER_ID}"
+            } >> "$GITHUB_ENV"
+            echo "Notarization credentials configured."
+          fi
+
+      - name: Build and optionally sign & notarize Release .pkg
+        env:
+          SPARKLE_PUBLIC_ED_KEY: ${{ secrets.SPARKLE_PUBLIC_ED_KEY }}
+        run: |
+          bash Scripts/make-pkg.sh "${RELEASE_VERSION}" "${RELEASE_BUILD}"
+
+      - name: Verify staged RimeGlass.app & expanded .pkg archive
+        run: |
+          bash Scripts/verify-bundle.sh \
+            --app "build/pkg-root/Library/Input Methods/RimeGlass.app" \
+            --pkg "dist/RimeGlass-${RELEASE_VERSION}-arm64.pkg" \
+            --expected-version "${RELEASE_VERSION}" \
+            --expected-build "${RELEASE_BUILD}"
+
+      - name: Generate Sparkle 2 appcast.xml
+        run: |
+          PKG_FILE="RimeGlass-${RELEASE_VERSION}-arm64.pkg"
+          DOWNLOAD_URL="https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/${PKG_FILE}"
+          NOTES_URL="https://github.com/${{ github.repository }}/releases/tag/${RELEASE_TAG}"
+          bash Scripts/generate-appcast.sh \
+            --pkg "dist/${PKG_FILE}" \
+            --version "${RELEASE_VERSION}" \
+            --build "${RELEASE_BUILD}" \
+            --download-url "$DOWNLOAD_URL" \
+            --release-notes-url "$NOTES_URL" \
+            --channel "${RELEASE_CHANNEL}" \
+            --output "dist/appcast.xml"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RimeGlass-${{ env.RELEASE_VERSION }}-macos-arm64
+          path: |
+            dist/RimeGlass-${{ env.RELEASE_VERSION }}-arm64.pkg
+            dist/RimeGlass-${{ env.RELEASE_VERSION }}-arm64.pkg.sha256
+            dist/appcast.xml
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: env.PUBLISH_RELEASE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PKG_PATH="dist/RimeGlass-${RELEASE_VERSION}-arm64.pkg"
+          SHA_PATH="${PKG_PATH}.sha256"
+          APPCAST_PATH="dist/appcast.xml"
+          PRERELEASE_FLAG=""
+          if [ "${RELEASE_CHANNEL}" = "beta" ]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" "$PKG_PATH" "$SHA_PATH" "$APPCAST_PATH" --clobber
+          else
+            gh release create "${RELEASE_TAG}" \
+              "$PKG_PATH" "$SHA_PATH" "$APPCAST_PATH" \
+              --title "RimeGlass ${RELEASE_VERSION}" \
+              --generate-notes \
+              $PRERELEASE_FLAG
+          fi
+
+      - name: Clean up ephemeral signing credentials
+        if: always()
+        run: |
+          if [ -n "${SIGNING_KEYCHAIN_PATH:-}" ] && [ -f "${SIGNING_KEYCHAIN_PATH}" ]; then
+            security delete-keychain "${SIGNING_KEYCHAIN_PATH}" || true
+          fi
+          rm -f "${RUNNER_TEMP}/dev-app.p12" "${RUNNER_TEMP}/dev-installer.p12"
+          if [ -n "${APPLE_NOTARY_KEY_PATH:-}" ]; then
+            rm -f "${APPLE_NOTARY_KEY_PATH}"
+          fi

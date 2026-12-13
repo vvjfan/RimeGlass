@@ -1,4 +1,9 @@
-.PHONY: test-core setup-linux setup-macos fetch-rime-ice generate build-mac test-mac install-local make-pkg
+VERSION ?= 0.1.0
+BUILD ?= 1
+CHANNEL ?= stable
+REPO ?= vvjfan/RimeGlass
+
+.PHONY: test-core setup-linux setup-macos fetch-rime-ice generate build-mac test-mac install-local make-pkg verify-bundle generate-appcast uninstall
 
 test-core:
 	swift test --package-path Packages/RimeGlassCore
@@ -25,4 +30,24 @@ install-local:
 	bash Scripts/install-local.sh
 
 make-pkg:
-	bash Scripts/make-pkg.sh
+	bash Scripts/make-pkg.sh $(VERSION) $(BUILD)
+
+verify-bundle:
+	bash Scripts/verify-bundle.sh \
+		--app "build/pkg-root/Library/Input Methods/RimeGlass.app" \
+		--pkg "dist/RimeGlass-$(VERSION)-arm64.pkg" \
+		--expected-version "$(VERSION)" \
+		--expected-build "$(BUILD)"
+
+generate-appcast:
+	bash Scripts/generate-appcast.sh \
+		--pkg "dist/RimeGlass-$(VERSION)-arm64.pkg" \
+		--version "$(VERSION)" \
+		--build "$(BUILD)" \
+		--download-url "https://github.com/$(REPO)/releases/download/v$(VERSION)/RimeGlass-$(VERSION)-arm64.pkg" \
+		--release-notes-url "https://github.com/$(REPO)/releases/tag/v$(VERSION)" \
+		--channel "$(CHANNEL)" \
+		--output "dist/appcast.xml"
+
+uninstall:
+	bash Scripts/uninstall.sh

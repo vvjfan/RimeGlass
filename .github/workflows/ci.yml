@@ -31,6 +31,33 @@ jobs:
           export PATH="$HOME/.local/swift/current/usr/bin:$PATH"
           swift test --package-path Packages/RimeGlassCore
 
+      - name: Validate packaging scripts, XML manifests, and appcast generator
+        run: |
+          bash -n Scripts/*.sh Packaging/scripts/preinstall Packaging/scripts/postinstall
+          python3 -c "
+          import xml.etree.ElementTree as ET
+          for path in [
+              'Packaging/Info.plist',
+              'Packaging/Distribution.xml.in',
+              'Packaging/RimeGlass.entitlements',
+              'Packaging/component.plist',
+          ]:
+              ET.parse(path)
+              print('Validated XML:', path)
+          "
+          TMP_PKG="$(mktemp)"
+          TMP_XML="$(mktemp)"
+          trap 'rm -f "$TMP_PKG" "$TMP_XML"' EXIT
+          dd if=/dev/zero of="$TMP_PKG" bs=1024 count=4 status=none
+          bash Scripts/generate-appcast.sh \
+            --pkg "$TMP_PKG" \
+            --version 0.1.0 \
+            --build 1 \
+            --download-url "https://github.com/vvjfan/RimeGlass/releases/download/v0.1.0/RimeGlass-0.1.0-arm64.pkg" \
+            --release-notes-url "https://github.com/vvjfan/RimeGlass/releases/tag/v0.1.0" \
+            --channel stable \
+            --output "$TMP_XML"
+
   macos-26-build-and-test:
     name: macOS 26 Build & Smoke Tests (arm64)
     runs-on: macos-26
@@ -75,3 +102,35 @@ jobs:
             -configuration Debug \
             -destination 'platform=macOS,arch=arm64' \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Build Release .pkg installer (CI verification)
+        run: bash Scripts/make-pkg.sh 0.1.0 "${{ github.run_number }}"
+
+      - name: Verify RimeGlass.app bundle & expanded .pkg archive
+        run: |
+          bash Scripts/verify-bundle.sh \
+            --app "build/pkg-root/Library/Input Methods/RimeGlass.app" \
+            --pkg "dist/RimeGlass-0.1.0-arm64.pkg" \
+            --expected-version 0.1.0 \
+            --expected-build "${{ github.run_number }}"
+
+      - name: Generate Sparkle 2 appcast.xml
+        run: |
+          bash Scripts/generate-appcast.sh \
+            --pkg "dist/RimeGlass-0.1.0-arm64.pkg" \
+            --version 0.1.0 \
+            --build "${{ github.run_number }}" \
+            --download-url "https://github.com/vvjfan/RimeGlass/releases/download/v0.1.0/RimeGlass-0.1.0-arm64.pkg" \
+            --release-notes-url "https://github.com/vvjfan/RimeGlass/releases/tag/v0.1.0" \
+            --channel stable \
+            --output "dist/appcast.xml"
+
+      - name: Upload CI packaging artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RimeGlass-macos-arm64-ci-pkg
+          path: |
+            dist/RimeGlass-0.1.0-arm64.pkg
+            dist/RimeGlass-0.1.0-arm64.pkg.sha256
+            dist/appcast.xml
+          retention-days: 7

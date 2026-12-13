@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var frontendConfig: FrontendConfig = .default
     @ObservationIgnored let modelDownloadManager: ModelDownloadManager
     @ObservationIgnored let syncManager: RimeSyncManager
+    @ObservationIgnored let updateService: AppUpdateService
 
     nonisolated static var sharedSupportURL: URL {
         if let url = Bundle.main.sharedSupportURL {
@@ -48,14 +49,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     override init() {
         let userDir = Self.rimeUserDataDir
-        let (manager, sync) = MainActor.assumeIsolated {
+        let (manager, sync, updater) = MainActor.assumeIsolated {
             (
                 ModelDownloadManager(userDataDir: userDir, manifestURL: nil),
-                RimeSyncManager(userDataDir: userDir)
+                RimeSyncManager(userDataDir: userDir),
+                AppUpdateService()
             )
         }
         self.modelDownloadManager = manager
         self.syncManager = sync
+        self.updateService = updater
         super.init()
         nonisolated(unsafe) let instance = self
         MainActor.assumeIsolated {

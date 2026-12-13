@@ -42,12 +42,7 @@ cp -R "$BUILT_APP" "$DEST_APP"
 # Ad-hoc sign locally so InputMethodKit loads the bundle cleanly on Apple Silicon
 codesign --force --deep --sign - "$DEST_APP"
 
-/usr/bin/swift -e '
-import Carbon
-import Foundation
-let url = URL(fileURLWithPath: NSString("~/Library/Input Methods/RimeGlass.app").expandingTildeInPath) as CFURL
-TISRegisterInputSource(url)
-' || true
+"${DEST_APP}/Contents/MacOS/RimeGlass" --register-input-source || true
 
 echo "Installed RimeGlass.app to ${DEST_APP}."
 echo "Enable RimeGlass in System Settings -> Keyboard -> Input Sources -> Edit -> Chinese, Simplified."

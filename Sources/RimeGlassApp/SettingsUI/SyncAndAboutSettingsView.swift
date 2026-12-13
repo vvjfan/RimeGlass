@@ -8,7 +8,6 @@ struct SyncAndAboutSettingsView: View {
     @AppStorage("RimeGlassAutoCheckUpdates") private var autoCheckUpdates: Bool = true
 
     @State private var syncFeedback: (isError: Bool, message: String)?
-    @State private var updatePlaceholderNotice: String?
 
     private struct ThirdPartyNoticeItem: Identifiable {
         let id: String
@@ -145,7 +144,7 @@ struct SyncAndAboutSettingsView: View {
     }
 
     private var sparkleSection: some View {
-        Section("应用更新（Sparkle 2 通道预留）") {
+        Section("应用更新（Sparkle 2 Appcast）") {
             Picker("更新通道", selection: $updateChannel) {
                 Text("稳定版 (Stable)").tag("stable")
                 Text("测试版 (Beta)").tag("beta")
@@ -154,19 +153,82 @@ struct SyncAndAboutSettingsView: View {
 
             Toggle("自动后台检查新版本", isOn: $autoCheckUpdates)
 
-            HStack {
-                Button("检查更新…") {
-                    let channelName = updateChannel == "beta" ? "Beta" : "稳定版"
-                    updatePlaceholderNotice = "Sparkle 2 更新器将在正式签发构建中启用（当前选定：\(channelName)通道，当前版本 \(appVersionText)）。"
-                }
-                Spacer()
-                Text("预留 Sparkle 2 appcast.xml 接口")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            if let updater = AppDelegate.shared?.updateService {
+                VStack(alignment: .leading, spacing: 8) {
+                    LabeledContent("Appcast 源") {
+                        Text(updater.feedURL.absoluteString)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
 
-            if let notice = updatePlaceholderNotice {
-                Text(notice)
+                    HStack(spacing: 10) {
+                        Button {
+                            let selectedChannel = UpdateChannel(rawValue: updateChannel) ?? .stable
+                            Task {
+                                await updater.checkForUpdates(channel: selectedChannel)
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                if updater.state == .checking {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                }
+                                Text(updater.state == .checking ? "正在检查更新…" : "检查更新…")
+                            }
+                        }
+                        .disabled(updater.state == .checking)
+
+                        Spacer()
+
+                        Text(updater.isEdDSAConfigured ? "Sparkle EdDSA 签名验证已配置" : "开发构建（未嵌入 Sparkle 公钥）")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    switch updater.state {
+                    case .idle, .checking:
+                        EmptyView()
+                    case let .upToDate(checkedAt):
+                        Label(
+                            "已是最新版本 \(appVersionText)（检查于 \(checkedAt.formatted(date: .omitted, time: .shortened))）",
+                            systemImage: "checkmark.circle.fill"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                    case let .updateAvailable(item):
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label(
+                                "发现新版本：\(item.shortVersionString) (\(item.version))",
+                                systemImage: "arrow.down.circle.fill"
+                            )
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(Color.accentColor)
+
+                            HStack(spacing: 10) {
+                                Button("下载安装包 (.pkg)") {
+                                    updater.openDownload(item)
+                                }
+                                .buttonStyle(.borderedProminent)
+
+                                if item.releaseNotesURL != nil {
+                                    Button("查看发行说明") {
+                                        updater.openReleaseNotes(item)
+                                    }
+                                }
+                            }
+                        }
+                    case let .failed(message):
+                        Label(message, systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+                .padding(.vertical, 2)
+            } else {
+                Text("当前版本 \(appVersionText)（更新检查器初始化中）")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

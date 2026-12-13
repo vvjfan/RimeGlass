@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Gracefully stop any running RimeGlass process before replacing the bundle
+if pgrep -x "RimeGlass" >/dev/null 2>&1; then
+  pkill -TERM -x "RimeGlass" || true
+  for _ in $(seq 1 15); do
+    if ! pgrep -x "RimeGlass" >/dev/null 2>&1; then
+      break
+    fi
+    sleep 0.2
+  done
+  if pgrep -x "RimeGlass" >/dev/null 2>&1; then
+    pkill -KILL -x "RimeGlass" || true
+    sleep 0.3
+  fi
+fi
+
+exit 0
