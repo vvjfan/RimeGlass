@@ -1,0 +1,3 @@
+{
+  "install": "bash Scripts/setup-linux-dev.sh"
+}

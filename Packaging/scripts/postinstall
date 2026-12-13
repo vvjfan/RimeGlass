@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+APP_PATH="/Library/Input Methods/RimeGlass.app"
+
+# Gracefully terminate any resident RimeGlass process so updated binaries & LevelDB locks remain clean
+if pgrep -x "RimeGlass" >/dev/null 2>&1; then
+  pkill -TERM -x "RimeGlass" || true
+  sleep 1
+fi
+
+if [ -d "$APP_PATH" ]; then
+  /usr/bin/swift -e '
+import Carbon
+import Foundation
+let url = URL(fileURLWithPath: "/Library/Input Methods/RimeGlass.app") as CFURL
+TISRegisterInputSource(url)
+' || true
+fi
+
+exit 0

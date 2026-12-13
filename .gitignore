@@ -1,0 +1,21 @@
+# SwiftPM & Xcode
+.build/
+.swiftpm/
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+build/
+dist/
+xcuserdata/
+
+# macOS
+.DS_Store
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.pkg
+
+# Downloaded / Generated Runtime Artifacts
+Resources/SharedSupport/rime-ice/
+Vendor/Rime.xcframework/
+.tmp/

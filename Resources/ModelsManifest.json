@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "models": [
+    {
+      "id": "octagram",
+      "displayName": "八股文中文语法模型 (Octagram)",
+      "filename": "zh-hans-t-essay-bgw.gram",
+      "downloadURL": "https://github.com/lotem/rime-octagram-data/raw/hans/zh-hans-t-essay-bgw.gram",
+      "sha256": "verify-on-download",
+      "sizeBytes": 50331648,
+      "license": "LGPL-3.0",
+      "kind": "octagram"
+    },
+    {
+      "id": "predict",
+      "displayName": "中文词后联想词库 (Predict)",
+      "filename": "predict.db",
+      "downloadURL": "https://github.com/kenspc/rime-predict-zh/releases/latest/download/predict.db",
+      "sha256": "verify-on-download",
+      "sizeBytes": 12582912,
+      "license": "GPL-3.0",
+      "kind": "predict"
+    }
+  ]
+}

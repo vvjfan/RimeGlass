@@ -1,0 +1,118 @@
+name: RimeGlass
+options:
+  bundleIdPrefix: dev.rimeglass.inputmethod
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+
+packages:
+  RimeGlassCore:
+    path: Packages/RimeGlassCore
+  Librime:
+    url: https://github.com/ghostflyby/librime-xcframework.git
+    exactVersion: 1.18.0-pack.0.0.0
+
+settings:
+  base:
+    ARCHS: arm64
+    ONLY_ACTIVE_ARCH: YES
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+targets:
+  RimeGlassBridge:
+    type: library.static
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - Sources/RimeGlassBridge
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rimeglass.inputmethod.RimeGlassBridge
+    dependencies:
+      - package: Librime
+        product: Rime
+      - package: Librime
+        product: RimeOpenCCData
+
+  RimeGlass:
+    type: application
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: Sources/RimeGlassApp
+      - path: Resources/Icons/rimeglass_template.pdf
+        buildPhase: resources
+      - path: Resources/ModelsManifest.json
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_NAME: RimeGlass
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rimeglass.inputmethod.RimeGlass
+        INFOPLIST_FILE: Packaging/Info.plist
+        ENABLE_APP_SANDBOX: NO
+        CODE_SIGN_STYLE: Automatic
+        OTHER_LDFLAGS: "$(inherited) -lc++"
+    postBuildScripts:
+      - name: Bundle SharedSupport (rime-ice)
+        basedOnDependencyAnalysis: false
+        script: |
+          SHARED_DEST="${BUILT_PRODUCTS_DIR}/${CONTENTS_FOLDER_PATH}/SharedSupport"
+          mkdir -p "${SHARED_DEST}"
+          if [ -d "${PROJECT_DIR}/Resources/SharedSupport/rime-ice" ]; then
+            cp -R "${PROJECT_DIR}/Resources/SharedSupport/rime-ice/"* "${SHARED_DEST}/"
+          fi
+    dependencies:
+      - target: RimeGlassBridge
+      - package: RimeGlassCore
+        product: RimeGlassCore
+      - package: Librime
+        product: Rime
+      - package: Librime
+        product: RimeStatic
+      - package: Librime
+        product: RimeOpenCCData
+      - sdk: InputMethodKit.framework
+      - sdk: Carbon.framework
+      - sdk: Cocoa.framework
+      - sdk: SwiftUI.framework
+
+  RimeGlassMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - Tests/RimeGlassMacTests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.rimeglass.inputmethod.RimeGlassMacTests
+        GENERATE_INFOPLIST_FILE: YES
+        OTHER_LDFLAGS: "$(inherited) -lc++"
+    dependencies:
+      - target: RimeGlassBridge
+      - package: RimeGlassCore
+        product: RimeGlassCore
+      - package: Librime
+        product: Rime
+      - package: Librime
+        product: RimeStatic
+      - package: Librime
+        product: RimeOpenCCData
+
+schemes:
+  RimeGlass:
+    build:
+      targets:
+        RimeGlass: all
+        RimeGlassMacTests: [test]
+    test:
+      targets:
+        - RimeGlassMacTests
+  RimeGlassMacTests:
+    build:
+      targets:
+        RimeGlassMacTests: [test]
+    test:
+      targets:
+        - RimeGlassMacTests

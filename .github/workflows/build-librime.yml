@@ -1,0 +1,29 @@
+name: Build librime XCFramework
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-librime:
+    name: Build librime Static Slice (macos-26 arm64)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools and bootstrap vcpkg
+        run: |
+          brew install cmake ninja
+          git clone --depth 1 https://github.com/microsoft/vcpkg.git "${RUNNER_TEMP}/vcpkg"
+          "${RUNNER_TEMP}/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+
+      - name: Build librime arm64 static library with merged plugins
+        env:
+          VCPKG_ROOT: ${{ runner.temp }}/vcpkg
+        run: bash Scripts/build-librime.sh --from-source
+
+      - name: Upload built librime static artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: librime-macos-arm64-static
+          path: .tmp/librime-xcframework-src/out/macos-arm64/static
+          retention-days: 14

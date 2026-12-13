@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-tests-linux:
+    name: Core Tests (Ubuntu 24.04 · Swift 6.4.3)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Swift 6.4.3 toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/swift
+          key: swift-6.4.3-ubuntu24.04
+
+      - name: Setup Linux Swift toolchain
+        run: bash Scripts/setup-linux-dev.sh
+
+      - name: Run RimeGlassCore tests
+        run: |
+          export PATH="$HOME/.local/swift/current/usr/bin:$PATH"
+          swift test --package-path Packages/RimeGlassCore
+
+  macos-26-build-and-test:
+    name: macOS 26 Build & Smoke Tests (arm64)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inspect macOS & Xcode environment
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+
+      - name: Run RimeGlassCore unit tests on macOS
+        run: swift test --package-path Packages/RimeGlassCore
+
+      - name: Fetch pinned rime-ice snapshot
+        run: bash Scripts/fetch-rime-ice.sh
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build RimeGlass (arm64)
+        run: |
+          xcodebuild build \
+            -project RimeGlass.xcodeproj \
+            -scheme RimeGlass \
+            -configuration Debug \
+            -destination 'platform=macOS,arch=arm64' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Run RimeGlassMacTests (librime 1.18.0 smoke test)
+        run: |
+          xcodebuild test \
+            -project RimeGlass.xcodeproj \
+            -scheme RimeGlassMacTests \
+            -configuration Debug \
+            -destination 'platform=macOS,arch=arm64' \
+            CODE_SIGNING_ALLOWED=NO
