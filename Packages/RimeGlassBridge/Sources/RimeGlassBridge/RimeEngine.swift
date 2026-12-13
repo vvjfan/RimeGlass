@@ -111,13 +111,15 @@ public enum RimeEngineError: Error, LocalizedError {
 public final class RimeEngine: @unchecked Sendable {
     public static let shared = RimeEngine()
 
+    private static let globalSetupLock = NSLock()
+    private nonisolated(unsafe) static var didSetupProcessGlobal = false
+
     private let lock = NSRecursiveLock()
     private let notificationLock = NSLock()
     private let maintenanceQueue = DispatchQueue(label: "dev.rimeglass.engine.maintenance", qos: .userInitiated)
     private let logger = Logger(subsystem: "dev.rimeglass.inputmethod.RimeGlass", category: "RimeEngine")
     private var api: UnsafeMutablePointer<RimeApi>?
     private var isStarted = false
-    private var didSetupGlobal = false
     private var allocatedCStrings: [UnsafeMutablePointer<CChar>] = []
     private var maintenanceActive = false
     private var _onNotification: (@Sendable (RimeNotificationEvent) -> Void)?
@@ -195,20 +197,17 @@ public final class RimeEngine: @unchecked Sendable {
         traits.min_log_level = 1
         traits.log_dir = persistCString(logDir.path)
 
-        if !didSetupGlobal {
-            rimeApi.pointee.setup(&traits)
-            didSetupGlobal = true
+        Self.globalSetupLock.lock()
+        let shouldRunGlobalSetup = !Self.didSetupProcessGlobal
+        if shouldRunGlobalSetup {
+            Self.didSetupProcessGlobal = true
         }
-        rimeApi.pointee.set_notification_handler({ contextObject, _, messageTypePtr, messageValuePtr in
-            guard let contextObject,
-                  let messageTypePtr,
-                  let messageValuePtr else { return }
-            let engine = Unmanaged<RimeEngine>.fromOpaque(contextObject).takeUnretainedValue()
-            let messageType = String(cString: messageTypePtr)
-            let messageValue = String(cString: messageValuePtr)
-            engine.handleCNotification(type: messageType, value: messageValue)
-        }, Unmanaged.passUnretained(self).toOpaque())
+        Self.globalSetupLock.unlock()
 
+        installNotificationHandler(api: rimeApi)
+        if shouldRunGlobalSetup {
+            rimeApi.pointee.setup(&traits)
+        }
         rimeApi.pointee.initialize(&traits)
 
         maintenanceActive = true
@@ -222,9 +221,18 @@ public final class RimeEngine: @unchecked Sendable {
 
     public func shutdown() {
         lock.lock()
+        let apiToJoin = (isStarted && maintenanceActive) ? api : nil
+        lock.unlock()
+
+        if let apiToJoin {
+            apiToJoin.pointee.join_maintenance_thread()
+        }
+
+        lock.lock()
         defer { lock.unlock() }
 
         guard isStarted, let api else { return }
+        api.pointee.join_maintenance_thread()
         api.pointee.set_notification_handler(nil, nil)
         api.pointee.cleanup_all_sessions()
         api.pointee.finalize()
@@ -236,21 +244,21 @@ public final class RimeEngine: @unchecked Sendable {
     public func createSession() -> RimeGlassSessionId {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, let api else { return 0 }
+        guard isStarted, !maintenanceActive, let api else { return 0 }
         return UInt(api.pointee.create_session())
     }
 
     public func destroySession(_ sessionId: RimeGlassSessionId) {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, sessionId != 0, let api else { return }
+        guard isStarted, !maintenanceActive, sessionId != 0, let api else { return }
         _ = api.pointee.destroy_session(RimeSessionId(sessionId))
     }
 
     public func findSession(_ sessionId: RimeGlassSessionId) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, sessionId != 0, let api else { return false }
+        guard isStarted, !maintenanceActive, sessionId != 0, let api else { return false }
         return api.pointee.find_session(RimeSessionId(sessionId))
     }
 
@@ -264,21 +272,21 @@ public final class RimeEngine: @unchecked Sendable {
     public func clearComposition(sessionId: RimeGlassSessionId) {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, sessionId != 0, let api else { return }
+        guard isStarted, !maintenanceActive, sessionId != 0, let api else { return }
         api.pointee.clear_composition(RimeSessionId(sessionId))
     }
 
     public func commitComposition(sessionId: RimeGlassSessionId) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, sessionId != 0, let api else { return false }
+        guard isStarted, !maintenanceActive, sessionId != 0, let api else { return false }
         return api.pointee.commit_composition(RimeSessionId(sessionId))
     }
 
     public func consumeCommit(sessionId: RimeGlassSessionId) -> String? {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, sessionId != 0, let api else { return nil }
+        guard isStarted, !maintenanceActive, sessionId != 0, let api else { return nil }
 
         var commit = RimeCommit()
         commit.data_size = Int32(MemoryLayout<RimeCommit>.size - MemoryLayout<Int32>.size)
@@ -291,7 +299,7 @@ public final class RimeEngine: @unchecked Sendable {
     public func contextSnapshot(sessionId: RimeGlassSessionId) -> RimeContextSnapshot? {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, sessionId != 0, let api else { return nil }
+        guard isStarted, !maintenanceActive, sessionId != 0, let api else { return nil }
 
         var ctx = RimeContext()
         ctx.data_size = Int32(MemoryLayout<RimeContext>.size - MemoryLayout<Int32>.size)
@@ -330,7 +338,7 @@ public final class RimeEngine: @unchecked Sendable {
     public func statusSnapshot(sessionId: RimeGlassSessionId) -> RimeStatusSnapshot? {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, sessionId != 0, let api else { return nil }
+        guard isStarted, !maintenanceActive, sessionId != 0, let api else { return nil }
 
         var status = RimeStatus()
         status.data_size = Int32(MemoryLayout<RimeStatus>.size - MemoryLayout<Int32>.size)
@@ -352,7 +360,7 @@ public final class RimeEngine: @unchecked Sendable {
     public func fetchCandidates(sessionId: RimeGlassSessionId, fromIndex: Int, limit: Int) -> [RimeCandidateItem] {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, sessionId != 0, limit > 0, let api else { return [] }
+        guard isStarted, !maintenanceActive, sessionId != 0, limit > 0, let api else { return [] }
 
         var iterator = RimeCandidateListIterator()
         guard api.pointee.candidate_list_from_index(RimeSessionId(sessionId), &iterator, Int32(fromIndex)) else {
@@ -373,49 +381,49 @@ public final class RimeEngine: @unchecked Sendable {
     public func selectCandidate(sessionId: RimeGlassSessionId, index: Int) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, sessionId != 0, index >= 0, let api else { return false }
+        guard isStarted, !maintenanceActive, sessionId != 0, index >= 0, let api else { return false }
         return api.pointee.select_candidate(RimeSessionId(sessionId), index)
     }
 
     public func highlightCandidate(sessionId: RimeGlassSessionId, index: Int) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, sessionId != 0, index >= 0, let api else { return false }
+        guard isStarted, !maintenanceActive, sessionId != 0, index >= 0, let api else { return false }
         return api.pointee.highlight_candidate(RimeSessionId(sessionId), index)
     }
 
     public func deleteCandidate(sessionId: RimeGlassSessionId, index: Int) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, sessionId != 0, index >= 0, let api else { return false }
+        guard isStarted, !maintenanceActive, sessionId != 0, index >= 0, let api else { return false }
         return api.pointee.delete_candidate(RimeSessionId(sessionId), index)
     }
 
     public func changePage(sessionId: RimeGlassSessionId, backward: Bool) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, sessionId != 0, let api else { return false }
+        guard isStarted, !maintenanceActive, sessionId != 0, let api else { return false }
         return api.pointee.change_page(RimeSessionId(sessionId), backward)
     }
 
     public func getOption(sessionId: RimeGlassSessionId, name: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, sessionId != 0, let api else { return false }
+        guard isStarted, !maintenanceActive, sessionId != 0, let api else { return false }
         return name.withCString { api.pointee.get_option(RimeSessionId(sessionId), $0) }
     }
 
     public func setOption(sessionId: RimeGlassSessionId, name: String, value: Bool) {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, sessionId != 0, let api else { return }
+        guard isStarted, !maintenanceActive, sessionId != 0, let api else { return }
         name.withCString { api.pointee.set_option(RimeSessionId(sessionId), $0, value) }
     }
 
     public func schemaList() -> [RimeSchemaInfo] {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, let api else { return [] }
+        guard isStarted, !maintenanceActive, let api else { return [] }
 
         var list = RimeSchemaList()
         guard api.pointee.get_schema_list(&list) else { return [] }
@@ -437,7 +445,7 @@ public final class RimeEngine: @unchecked Sendable {
     public func currentSchemaId(sessionId: RimeGlassSessionId) -> String? {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, sessionId != 0, let api else { return nil }
+        guard isStarted, !maintenanceActive, sessionId != 0, let api else { return nil }
 
         var buffer = [CChar](repeating: 0, count: 256)
         let ok = buffer.withUnsafeMutableBufferPointer { buf -> Bool in
@@ -463,7 +471,7 @@ public final class RimeEngine: @unchecked Sendable {
     public func stateLabel(sessionId: RimeGlassSessionId, optionName: String, state: Bool) -> String? {
         lock.lock()
         defer { lock.unlock() }
-        guard isStarted, sessionId != 0, !optionName.isEmpty, let api else { return nil }
+        guard isStarted, !maintenanceActive, sessionId != 0, !optionName.isEmpty, let api else { return nil }
         guard let ptr = optionName.withCString({ api.pointee.get_state_label(RimeSessionId(sessionId), $0, state) }) else {
             return nil
         }
@@ -478,6 +486,11 @@ public final class RimeEngine: @unchecked Sendable {
             return false
         }
         maintenanceActive = true
+        // Close active sessions & finalize before full maintenance so no open mmap'd *.table.bin handles collide.
+        api.pointee.cleanup_all_sessions()
+        api.pointee.finalize()
+        installNotificationHandler(api: api)
+        api.pointee.initialize(nil)
         lock.unlock()
 
         defer {
@@ -527,6 +540,18 @@ public final class RimeEngine: @unchecked Sendable {
             let success = self?.syncUserData() ?? false
             completion?(success)
         }
+    }
+
+    private func installNotificationHandler(api: UnsafeMutablePointer<RimeApi>) {
+        api.pointee.set_notification_handler({ contextObject, _, messageTypePtr, messageValuePtr in
+            guard let contextObject,
+                  let messageTypePtr,
+                  let messageValuePtr else { return }
+            let engine = Unmanaged<RimeEngine>.fromOpaque(contextObject).takeUnretainedValue()
+            let messageType = String(cString: messageTypePtr)
+            let messageValue = String(cString: messageValuePtr)
+            engine.handleCNotification(type: messageType, value: messageValue)
+        }, Unmanaged.passUnretained(self).toOpaque())
     }
 
     private func handleCNotification(type: String, value: String) {

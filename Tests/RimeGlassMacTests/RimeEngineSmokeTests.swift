@@ -209,5 +209,15 @@ final class RimeEngineSmokeTests: XCTestCase {
         }
         XCTAssertEqual(deploySemaphore.wait(timeout: .now() + 15), .success)
         XCTAssertTrue(deploySuccess.get())
+
+        let postDeploySession = engine.createSession()
+        XCTAssertNotEqual(postDeploySession, 0, "Expected valid session ID after workspace deploy")
+        defer { engine.destroySession(postDeploySession) }
+        XCTAssertEqual(engine.currentSchemaId(sessionId: postDeploySession), "smoke")
+        for scalar in "yetai".unicodeScalars {
+            XCTAssertTrue(engine.processKey(sessionId: postDeploySession, keycode: Int32(scalar.value), modifiers: 0))
+        }
+        let postDeploySnapshot = try XCTUnwrap(engine.contextSnapshot(sessionId: postDeploySession))
+        XCTAssertEqual(postDeploySnapshot.candidates.first?.text, "液态")
     }
 }

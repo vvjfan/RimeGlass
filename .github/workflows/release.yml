@@ -94,6 +94,15 @@ jobs:
             -destination 'platform=macOS,arch=arm64' \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Dump macOS crash report headers on test failure
+        if: failure()
+        run: |
+          shopt -s nullglob
+          for report in "$HOME/Library/Logs/DiagnosticReports/"*RimeGlass* "$HOME/Library/Logs/DiagnosticReports/"*xctest*; do
+            echo "=== $report ==="
+            head -n 120 "$report" || true
+          done
+
       - name: Configure optional Developer ID signing and notarization
         env:
           APP_P12_B64: ${{ secrets.APPLE_DEVELOPER_APP_P12_BASE64 }}
