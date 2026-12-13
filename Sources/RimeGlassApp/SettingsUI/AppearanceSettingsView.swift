@@ -6,6 +6,7 @@ struct AppearanceSettingsView: View {
     @State private var selectedPresetID: String = SquirrelSkinPreset.builtInPresets[0].id
     @State private var yamlInput: String = SquirrelSkinPreset.builtInPresets[0].yaml
     @State private var parseFeedback: (isError: Bool, message: String)?
+    @State private var previewBackdropStyle: PreviewBackdropStyle = .whiteDocument
 
     private let themeModes: [ThemeSourceMode] = [.nativeLiquidGlass, .squirrelSkin]
     private let glassMaterials: [GlassMaterialStyle] = [.regular, .clear]
@@ -187,20 +188,38 @@ struct AppearanceSettingsView: View {
     @ViewBuilder
     private func previewHeader(appearance: AppearanceConfiguration) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: 8) {
                 Label("实时候选窗预览", systemImage: "macwindow")
                     .font(.headline)
-                Spacer()
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                Picker("预览背景", selection: $previewBackdropStyle) {
+                    ForEach(PreviewBackdropStyle.allCases) { style in
+                        Text(style.rawValue).tag(style)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .controlSize(.small)
+                .frame(width: 196)
+
                 Text(previewSummary(for: appearance))
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(.quaternary.opacity(0.6), in: Capsule())
             }
 
-            LiveGlassPreviewRepresentable(appearance: appearance)
-                .frame(maxWidth: .infinity)
+            LiveGlassPreviewRepresentable(
+                appearance: appearance,
+                backdropStyle: previewBackdropStyle
+            )
+            .frame(maxWidth: .infinity)
         }
     }
 

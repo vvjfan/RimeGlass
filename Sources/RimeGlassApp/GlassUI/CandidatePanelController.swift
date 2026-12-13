@@ -52,7 +52,7 @@ final class CandidatePanelController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = false
+        panel.hasShadow = true
         panel.ignoresMouseEvents = false
         panel.hidesOnDeactivate = false
 
@@ -327,15 +327,26 @@ final class CandidatePanelController {
         let targetFrame = NSRect(origin: origin, size: panelSize)
 
         if animateFrameTransition && isPresented && lastSpringMotionEnabled && !reduceMotion {
-            NSAnimationContext.runAnimationGroup { context in
+            NSAnimationContext.runAnimationGroup({ context in
                 context.duration = 0.16
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 panel.animator().setFrame(targetFrame, display: true)
-            }
+            }, completionHandler: { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let finalSize = self.panel.contentView?.bounds.size ?? panelSize
+                    self.glassContainer.frame = NSRect(origin: .zero, size: finalSize)
+                    self.glassView.frame = NSRect(origin: .zero, size: finalSize)
+                    self.glassContainer.layoutSubtreeIfNeeded()
+                    self.panel.invalidateShadow()
+                }
+            })
         } else {
             glassContainer.frame = NSRect(origin: .zero, size: panelSize)
             glassView.frame = NSRect(origin: .zero, size: panelSize)
             panel.setFrame(targetFrame, display: true)
+            glassContainer.layoutSubtreeIfNeeded()
+            panel.invalidateShadow()
         }
 
         panel.orderFrontRegardless()

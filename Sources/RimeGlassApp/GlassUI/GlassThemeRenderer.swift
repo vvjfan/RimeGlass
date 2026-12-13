@@ -8,12 +8,20 @@ struct ResolvedGlassTheme {
     let faithfulBorderColor: NSColor?
     let faithfulBorderWidth: CGFloat
 
+    let surfaceBorderColor: NSColor?
+    let surfaceBorderWidth: CGFloat
+    let usesNativeGlassDepthOverlay: Bool
+
     let cornerRadius: CGFloat
     let expandedGridCornerRadius: CGFloat
     let selectionCornerRadius: CGFloat
 
     let selectionFillColor: NSColor
     let selectionBorderColor: NSColor?
+    let selectionShadowColor: NSColor?
+    let selectionShadowRadius: CGFloat
+    let selectionShadowOffset: CGSize
+    let selectionUsesSpecularSheen: Bool
     let hoverFillColor: NSColor
 
     let preeditTextColor: NSColor
@@ -94,24 +102,35 @@ enum GlassThemeRenderer {
         case .compact:
             return DensityMetrics(
                 panelInsets: NSEdgeInsets(top: 5, left: 8, bottom: 5, right: 8),
-                itemPadding: NSEdgeInsets(top: 2, left: 6, bottom: 2, right: 6),
+                itemPadding: NSEdgeInsets(top: 3, left: 7, bottom: 3, right: 7),
                 itemSpacing: 4,
                 rowSpacing: 3
             )
         case .standard:
             return DensityMetrics(
-                panelInsets: NSEdgeInsets(top: 7, left: 11, bottom: 7, right: 11),
-                itemPadding: NSEdgeInsets(top: 4, left: 8, bottom: 4, right: 8),
+                panelInsets: NSEdgeInsets(top: 7, left: 10, bottom: 7, right: 10),
+                itemPadding: NSEdgeInsets(top: 4, left: 9, bottom: 4, right: 9),
                 itemSpacing: 6,
                 rowSpacing: 4
             )
         case .relaxed:
             return DensityMetrics(
-                panelInsets: NSEdgeInsets(top: 10, left: 14, bottom: 10, right: 14),
-                itemPadding: NSEdgeInsets(top: 5, left: 10, bottom: 5, right: 10),
+                panelInsets: NSEdgeInsets(top: 9, left: 13, bottom: 9, right: 13),
+                itemPadding: NSEdgeInsets(top: 5, left: 11, bottom: 5, right: 11),
                 itemSpacing: 8,
                 rowSpacing: 6
             )
+        }
+    }
+
+    private static func adaptiveGlassPerimeterColor(increaseContrast: Bool) -> NSColor {
+        NSColor(name: nil) { nsAppearance in
+            let isDark = nsAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            if isDark {
+                return NSColor.white.withAlphaComponent(increaseContrast ? 0.34 : 0.20)
+            } else {
+                return NSColor(srgbRed: 0.06, green: 0.09, blue: 0.16, alpha: increaseContrast ? 0.24 : 0.14)
+            }
         }
     }
 
@@ -125,7 +144,7 @@ enum GlassThemeRenderer {
         let baseSize = CGFloat(min(max(appearance.fontSize, 12), 28))
         let cornerRadius = CGFloat(min(max(appearance.cornerRadius, 8), 28))
         let expandedGridCornerRadius = min(max(cornerRadius, 14), 20)
-        let selectionCornerRadius = max(6, min(cornerRadius - 5, 16))
+        let selectionCornerRadius = max(8, min(cornerRadius - 4, 16))
 
         let glassTintColor: NSColor? = switch appearance.tintPreset {
         case .adaptive:
@@ -140,37 +159,52 @@ enum GlassThemeRenderer {
 
         let selectionFillColor: NSColor
         let selectionBorderColor: NSColor?
+        let selectionShadowColor: NSColor?
+        let selectionShadowRadius: CGFloat
+        let selectionShadowOffset: CGSize
+        let selectionUsesSpecularSheen: Bool
         let highlightedCandidateTextColor: NSColor
         let highlightedLabelTextColor: NSColor
         let highlightedCommentTextColor: NSColor
 
         switch appearance.selectionPillStyle {
         case .accent:
-            selectionFillColor = NSColor.controlAccentColor.withAlphaComponent(increaseContrast ? 0.96 : 0.88)
-            selectionBorderColor = increaseContrast ? NSColor.white.withAlphaComponent(0.35) : nil
+            selectionFillColor = NSColor.controlAccentColor.withAlphaComponent(increaseContrast ? 0.96 : 0.90)
+            selectionBorderColor = NSColor.white.withAlphaComponent(increaseContrast ? 0.40 : 0.28)
+            selectionShadowColor = NSColor.controlAccentColor.withAlphaComponent(0.28)
+            selectionShadowRadius = 6.0
+            selectionShadowOffset = CGSize(width: 0, height: -2.0)
+            selectionUsesSpecularSheen = true
             highlightedCandidateTextColor = .white
-            highlightedLabelTextColor = NSColor.white.withAlphaComponent(0.88)
-            highlightedCommentTextColor = NSColor.white.withAlphaComponent(0.82)
+            highlightedLabelTextColor = NSColor.white.withAlphaComponent(0.90)
+            highlightedCommentTextColor = NSColor.white.withAlphaComponent(0.84)
         case .glass:
             let highContrast = increaseContrast
             selectionFillColor = NSColor(name: nil) { nsAppearance in
                 let isDark = nsAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
                 if isDark {
-                    return NSColor.white.withAlphaComponent(highContrast ? 0.28 : 0.19)
+                    return NSColor.white.withAlphaComponent(highContrast ? 0.28 : 0.20)
                 } else {
-                    return NSColor.black.withAlphaComponent(highContrast ? 0.14 : 0.08)
+                    return NSColor.white.withAlphaComponent(highContrast ? 0.92 : 0.82)
                 }
             }
             selectionBorderColor = NSColor(name: nil) { nsAppearance in
                 let isDark = nsAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
                 if isDark {
-                    return NSColor.white.withAlphaComponent(highContrast ? 0.36 : 0.22)
+                    return NSColor.white.withAlphaComponent(highContrast ? 0.42 : 0.30)
                 } else {
-                    return NSColor.black.withAlphaComponent(highContrast ? 0.22 : 0.09)
+                    return NSColor.white.withAlphaComponent(0.95)
                 }
             }
+            selectionShadowColor = NSColor(name: nil) { nsAppearance in
+                let isDark = nsAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                return NSColor.black.withAlphaComponent(isDark ? 0.34 : 0.13)
+            }
+            selectionShadowRadius = 5.0
+            selectionShadowOffset = CGSize(width: 0, height: -1.5)
+            selectionUsesSpecularSheen = true
             highlightedCandidateTextColor = .labelColor
-            highlightedLabelTextColor = .secondaryLabelColor
+            highlightedLabelTextColor = .controlAccentColor
             highlightedCommentTextColor = .secondaryLabelColor
         }
 
@@ -180,11 +214,18 @@ enum GlassThemeRenderer {
             faithfulBackgroundColor: nil,
             faithfulBorderColor: nil,
             faithfulBorderWidth: 0,
+            surfaceBorderColor: adaptiveGlassPerimeterColor(increaseContrast: increaseContrast),
+            surfaceBorderWidth: 1.0,
+            usesNativeGlassDepthOverlay: true,
             cornerRadius: cornerRadius,
             expandedGridCornerRadius: expandedGridCornerRadius,
             selectionCornerRadius: selectionCornerRadius,
             selectionFillColor: selectionFillColor,
             selectionBorderColor: selectionBorderColor,
+            selectionShadowColor: selectionShadowColor,
+            selectionShadowRadius: selectionShadowRadius,
+            selectionShadowOffset: selectionShadowOffset,
+            selectionUsesSpecularSheen: selectionUsesSpecularSheen,
             hoverFillColor: NSColor.labelColor.withAlphaComponent(increaseContrast ? 0.10 : 0.06),
             preeditTextColor: .labelColor,
             preeditHighlightedColor: .controlAccentColor,
@@ -193,11 +234,11 @@ enum GlassThemeRenderer {
             highlightedCandidateTextColor: highlightedCandidateTextColor,
             labelTextColor: .secondaryLabelColor,
             highlightedLabelTextColor: highlightedLabelTextColor,
-            commentTextColor: .tertiaryLabelColor,
+            commentTextColor: NSColor.secondaryLabelColor.withAlphaComponent(0.82),
             highlightedCommentTextColor: highlightedCommentTextColor,
             accessoryTintColor: .secondaryLabelColor,
             candidateFont: .systemFont(ofSize: baseSize, weight: .regular),
-            highlightedCandidateFont: .systemFont(ofSize: baseSize, weight: .medium),
+            highlightedCandidateFont: .systemFont(ofSize: baseSize, weight: .semibold),
             labelFont: .monospacedDigitSystemFont(ofSize: max(10, round(baseSize * 0.75)), weight: .medium),
             commentFont: .systemFont(ofSize: max(10, round(baseSize * 0.75)), weight: .regular),
             preeditFont: .systemFont(ofSize: max(11, round(baseSize * 0.875)), weight: .regular),
@@ -223,7 +264,7 @@ enum GlassThemeRenderer {
         let cornerRadius = CGFloat(min(max(scheme.cornerRadius ?? appearance.cornerRadius, 4), 28))
         let expandedGridCornerRadius = min(max(cornerRadius, 14), 20)
         let selectionCornerRadius = CGFloat(
-            min(max(scheme.hilitedCornerRadius ?? Double(max(6, cornerRadius - 5)), 4), 24)
+            min(max(scheme.hilitedCornerRadius ?? Double(max(8, cornerRadius - 4)), 4), 24)
         )
 
         let colorSpace = scheme.colorSpace
@@ -234,6 +275,9 @@ enum GlassThemeRenderer {
         let faithfulBackgroundColor: NSColor?
         let faithfulBorderColor: NSColor?
         let faithfulBorderWidth: CGFloat
+        let surfaceBorderColor: NSColor?
+        let surfaceBorderWidth: CGFloat
+        let usesNativeGlassDepthOverlay: Bool
 
         switch appearance.squirrelBlendMode {
         case .glassTint:
@@ -249,6 +293,9 @@ enum GlassThemeRenderer {
             faithfulBackgroundColor = nil
             faithfulBorderColor = nil
             faithfulBorderWidth = 0
+            surfaceBorderColor = adaptiveGlassPerimeterColor(increaseContrast: increaseContrast)
+            surfaceBorderWidth = 1.0
+            usesNativeGlassDepthOverlay = true
         case .faithful:
             glassTintColor = nil
             if let backRGBA = scheme.backColor {
@@ -260,8 +307,11 @@ enum GlassThemeRenderer {
             } else {
                 faithfulBackgroundColor = NSColor.windowBackgroundColor
             }
-            faithfulBorderColor = rawBorderColor
-            faithfulBorderWidth = rawBorderColor != nil ? 1.0 : 0.0
+            faithfulBorderColor = rawBorderColor ?? adaptiveGlassPerimeterColor(increaseContrast: increaseContrast)
+            faithfulBorderWidth = 1.0
+            surfaceBorderColor = faithfulBorderColor
+            surfaceBorderWidth = faithfulBorderWidth
+            usesNativeGlassDepthOverlay = false
         }
 
         let faithfulFallbackTextColor: NSColor = {
@@ -277,7 +327,7 @@ enum GlassThemeRenderer {
             ?? faithfulFallbackTextColor
 
         let selectionFill = scheme.hilitedCandidateBackColor.map { nsColor(from: $0, space: colorSpace) }
-            ?? NSColor.controlAccentColor.withAlphaComponent(0.86)
+            ?? NSColor.controlAccentColor.withAlphaComponent(0.88)
 
         let highlightedCandidateColor = scheme.hilitedCandidateTextColor.map { nsColor(from: $0, space: colorSpace) }
             ?? scheme.hilitedTextColor.map { nsColor(from: $0, space: colorSpace) }
@@ -287,13 +337,13 @@ enum GlassThemeRenderer {
             ?? candidateColor.withAlphaComponent(0.68)
 
         let highlightedLabelColor = scheme.hilitedCandidateLabelColor.map { nsColor(from: $0, space: colorSpace) }
-            ?? highlightedCandidateColor.withAlphaComponent(0.86)
+            ?? highlightedCandidateColor.withAlphaComponent(0.88)
 
         let commentColor = scheme.commentTextColor.map { nsColor(from: $0, space: colorSpace) }
-            ?? candidateColor.withAlphaComponent(0.56)
+            ?? candidateColor.withAlphaComponent(0.60)
 
         let highlightedCommentColor = scheme.hilitedCommentTextColor.map { nsColor(from: $0, space: colorSpace) }
-            ?? highlightedCandidateColor.withAlphaComponent(0.80)
+            ?? highlightedCandidateColor.withAlphaComponent(0.82)
 
         let preeditColor = scheme.textColor.map { nsColor(from: $0, space: colorSpace) } ?? candidateColor
         let preeditHighlightColor = scheme.hilitedTextColor.map { nsColor(from: $0, space: colorSpace) } ?? highlightedCandidateColor
@@ -303,17 +353,28 @@ enum GlassThemeRenderer {
 
         _ = rawBackColor
 
+        let selectionShadow = scheme.hilitedCandidateBackColor != nil
+            ? NSColor.black.withAlphaComponent(0.18)
+            : NSColor.controlAccentColor.withAlphaComponent(0.26)
+
         return ResolvedGlassTheme(
             glassStyle: glassStyle,
             glassTintColor: glassTintColor,
             faithfulBackgroundColor: faithfulBackgroundColor,
             faithfulBorderColor: faithfulBorderColor,
             faithfulBorderWidth: faithfulBorderWidth,
+            surfaceBorderColor: surfaceBorderColor,
+            surfaceBorderWidth: surfaceBorderWidth,
+            usesNativeGlassDepthOverlay: usesNativeGlassDepthOverlay,
             cornerRadius: cornerRadius,
             expandedGridCornerRadius: expandedGridCornerRadius,
             selectionCornerRadius: selectionCornerRadius,
             selectionFillColor: selectionFill,
-            selectionBorderColor: increaseContrast ? highlightedCandidateColor.withAlphaComponent(0.25) : nil,
+            selectionBorderColor: increaseContrast ? highlightedCandidateColor.withAlphaComponent(0.28) : nil,
+            selectionShadowColor: selectionShadow,
+            selectionShadowRadius: 4.0,
+            selectionShadowOffset: CGSize(width: 0, height: -1.5),
+            selectionUsesSpecularSheen: appearance.squirrelBlendMode == .glassTint,
             hoverFillColor: candidateColor.withAlphaComponent(increaseContrast ? 0.14 : 0.08),
             preeditTextColor: preeditColor,
             preeditHighlightedColor: preeditHighlightColor,
@@ -365,6 +426,6 @@ enum GlassThemeRenderer {
                 }
             }
         }
-        return .systemFont(ofSize: size, weight: isHighlighted ? .medium : .regular)
+        return .systemFont(ofSize: size, weight: isHighlighted ? .semibold : .regular)
     }
 }

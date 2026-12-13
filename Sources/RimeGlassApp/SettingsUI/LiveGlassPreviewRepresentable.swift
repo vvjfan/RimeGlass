@@ -5,13 +5,14 @@ import SwiftUI
 @MainActor
 struct LiveGlassPreviewRepresentable: NSViewRepresentable {
     let appearance: AppearanceConfiguration
+    let backdropStyle: PreviewBackdropStyle
 
     func makeNSView(context: Context) -> LiveCandidatePreviewView {
-        LiveCandidatePreviewView(appearance: appearance)
+        LiveCandidatePreviewView(appearance: appearance, backdropStyle: backdropStyle)
     }
 
     func updateNSView(_ nsView: LiveCandidatePreviewView, context: Context) {
-        nsView.apply(appearance: appearance)
+        nsView.apply(appearance: appearance, backdropStyle: backdropStyle)
     }
 
     func sizeThatFits(

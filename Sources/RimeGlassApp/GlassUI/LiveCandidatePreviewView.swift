@@ -3,55 +3,91 @@ import QuartzCore
 import RimeGlassBridge
 import RimeGlassCore
 
+enum PreviewBackdropStyle: String, CaseIterable, Identifiable {
+    case whiteDocument = "纯白文档"
+    case lightWallpaper = "浅色壁纸"
+    case darkDesktop = "深色桌面"
+
+    var id: String { rawValue }
+}
+
 @MainActor
 private final class TahoeBackdropView: NSView {
+    var style: PreviewBackdropStyle = .whiteDocument {
+        didSet {
+            if style != oldValue {
+                needsDisplay = true
+            }
+        }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
 
-        let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         let rect = bounds
 
-        let gradientColors: [NSColor] = if isDark {
-            [
-                NSColor(srgbRed: 0.07, green: 0.12, blue: 0.21, alpha: 1.0),
-                NSColor(srgbRed: 0.11, green: 0.19, blue: 0.30, alpha: 1.0),
-                NSColor(srgbRed: 0.13, green: 0.16, blue: 0.27, alpha: 1.0)
+        switch style {
+        case .whiteDocument:
+            NSColor.white.setFill()
+            rect.fill()
+
+            // Subtle document context bars + active insertion caret to evaluate contrast on pure #FFFFFF
+            let docLineColor = NSColor(srgbRed: 0.06, green: 0.09, blue: 0.16, alpha: 0.055)
+            docLineColor.setFill()
+            for i in 0..<4 {
+                let y = rect.height * (0.18 + CGFloat(i) * 0.19)
+                let width = rect.width * (0.52 + CGFloat((i * 19) % 30) / 100.0)
+                let barRect = NSRect(x: 24, y: y, width: width, height: 6)
+                NSBezierPath(roundedRect: barRect, xRadius: 3, yRadius: 3).fill()
+            }
+
+            let caretRect = NSRect(x: round(rect.width * 0.24), y: rect.height - 22, width: 2, height: 14)
+            NSColor.controlAccentColor.withAlphaComponent(0.75).setFill()
+            NSBezierPath(roundedRect: caretRect, xRadius: 1, yRadius: 1).fill()
+
+        case .lightWallpaper:
+            let colors = [
+                NSColor(srgbRed: 0.78, green: 0.88, blue: 0.96, alpha: 1.0),
+                NSColor(srgbRed: 0.86, green: 0.92, blue: 0.98, alpha: 1.0),
+                NSColor(srgbRed: 0.85, green: 0.85, blue: 0.96, alpha: 1.0)
             ]
-        } else {
-            [
-                NSColor(srgbRed: 0.80, green: 0.89, blue: 0.96, alpha: 1.0),
-                NSColor(srgbRed: 0.87, green: 0.92, blue: 0.97, alpha: 1.0),
-                NSColor(srgbRed: 0.84, green: 0.86, blue: 0.95, alpha: 1.0)
+            NSGradient(colors: colors)?.draw(in: rect, angle: -24)
+            drawRadialGlow(
+                center: NSPoint(x: rect.width * 0.22, y: rect.height * 0.72),
+                radius: max(rect.width, rect.height) * 0.46,
+                color: NSColor(srgbRed: 0.24, green: 0.72, blue: 0.86, alpha: 0.34)
+            )
+            drawRadialGlow(
+                center: NSPoint(x: rect.width * 0.78, y: rect.height * 0.28),
+                radius: max(rect.width, rect.height) * 0.42,
+                color: NSColor(srgbRed: 0.96, green: 0.68, blue: 0.42, alpha: 0.28)
+            )
+            drawSubtleDocumentLines(in: rect, color: NSColor.black.withAlphaComponent(0.05))
+
+        case .darkDesktop:
+            let colors = [
+                NSColor(srgbRed: 0.06, green: 0.11, blue: 0.20, alpha: 1.0),
+                NSColor(srgbRed: 0.10, green: 0.18, blue: 0.29, alpha: 1.0),
+                NSColor(srgbRed: 0.12, green: 0.14, blue: 0.26, alpha: 1.0)
             ]
+            NSGradient(colors: colors)?.draw(in: rect, angle: -24)
+            drawRadialGlow(
+                center: NSPoint(x: rect.width * 0.22, y: rect.height * 0.72),
+                radius: max(rect.width, rect.height) * 0.46,
+                color: NSColor(srgbRed: 0.14, green: 0.56, blue: 0.68, alpha: 0.36)
+            )
+            drawRadialGlow(
+                center: NSPoint(x: rect.width * 0.78, y: rect.height * 0.28),
+                radius: max(rect.width, rect.height) * 0.42,
+                color: NSColor(srgbRed: 0.48, green: 0.36, blue: 0.78, alpha: 0.30)
+            )
+            drawSubtleDocumentLines(in: rect, color: NSColor.white.withAlphaComponent(0.07))
         }
+    }
 
-        if let gradient = NSGradient(colors: gradientColors) {
-            gradient.draw(in: rect, angle: -24)
-        }
-
-        drawRadialGlow(
-            center: NSPoint(x: rect.width * 0.22, y: rect.height * 0.72),
-            radius: max(rect.width, rect.height) * 0.45,
-            color: isDark
-                ? NSColor(srgbRed: 0.14, green: 0.56, blue: 0.68, alpha: 0.34)
-                : NSColor(srgbRed: 0.24, green: 0.72, blue: 0.86, alpha: 0.30)
-        )
-
-        drawRadialGlow(
-            center: NSPoint(x: rect.width * 0.78, y: rect.height * 0.28),
-            radius: max(rect.width, rect.height) * 0.42,
-            color: isDark
-                ? NSColor(srgbRed: 0.48, green: 0.36, blue: 0.78, alpha: 0.28)
-                : NSColor(srgbRed: 0.96, green: 0.68, blue: 0.42, alpha: 0.26)
-        )
-
-        // Subtle background strokes to make real Liquid Glass refraction clearly visible
-        let lineColor = isDark
-            ? NSColor.white.withAlphaComponent(0.07)
-            : NSColor.black.withAlphaComponent(0.05)
-        lineColor.setFill()
-        let lineCount = 4
-        for i in 0..<lineCount {
+    private func drawSubtleDocumentLines(in rect: NSRect, color: NSColor) {
+        color.setFill()
+        for i in 0..<4 {
             let y = rect.height * (0.20 + CGFloat(i) * 0.18)
             let width = rect.width * (0.48 + CGFloat((i * 17) % 28) / 100.0)
             let barRect = NSRect(x: 24, y: y, width: width, height: 6)
@@ -74,11 +110,14 @@ private final class TahoeBackdropView: NSView {
 @MainActor
 final class LiveCandidatePreviewView: NSView {
     private let backdropView = TahoeBackdropView(frame: .zero)
+    private let shadowWrapperView = NSView(frame: .zero)
     private let glassContainer: NSGlassEffectContainerView
     private let glassView: NSGlassEffectView
     private let contentHostView = PanelContentHostView(frame: .zero)
 
     private var currentAppearance: AppearanceConfiguration
+    private var currentBackdropStyle: PreviewBackdropStyle
+    private var currentPreviewCornerRadius: CGFloat = 16
     private var selectedIndex: Int = 0
     private var hasRenderedOnce = false
 
@@ -90,8 +129,9 @@ final class LiveCandidatePreviewView: NSView {
         RimeCandidateItem(index: 4, text: "RimeGlass", comment: "App")
     ]
 
-    init(appearance: AppearanceConfiguration) {
+    init(appearance: AppearanceConfiguration, backdropStyle: PreviewBackdropStyle = .whiteDocument) {
         self.currentAppearance = appearance
+        self.currentBackdropStyle = backdropStyle
         let initialFrame = NSRect(x: 0, y: 0, width: 460, height: 112)
         self.glassContainer = NSGlassEffectContainerView(frame: initialFrame)
         self.glassView = NSGlassEffectView(frame: initialFrame)
@@ -104,19 +144,24 @@ final class LiveCandidatePreviewView: NSView {
         layer?.borderWidth = 1.0
         updateFrameBorder()
 
+        backdropView.style = backdropStyle
         backdropView.frame = bounds
         addSubview(backdropView)
+
+        shadowWrapperView.wantsLayer = true
+        shadowWrapperView.layer?.masksToBounds = false
+        addSubview(shadowWrapperView)
 
         glassContainer.spacing = 8
         glassView.contentView = contentHostView
         glassContainer.contentView = glassView
-        addSubview(glassContainer)
+        shadowWrapperView.addSubview(glassContainer)
 
         contentHostView.onEffectiveAppearanceDidChange = { [weak self] in
             self?.renderPreview(animated: false)
         }
 
-        apply(appearance: appearance)
+        apply(appearance: appearance, backdropStyle: backdropStyle)
     }
 
     @available(*, unavailable)
@@ -129,11 +174,11 @@ final class LiveCandidatePreviewView: NSView {
         let contentHeight = ceil(contentHostView.fittingSize.height)
         let minHeight: CGFloat = switch currentAppearance.layoutMode {
         case .vertical:
-            210
+            214
         case .horizontal:
-            currentAppearance.preeditMode == .panel ? 124 : 96
+            currentAppearance.preeditMode == .panel ? 128 : 102
         }
-        return NSSize(width: NSView.noIntrinsicMetric, height: max(minHeight, contentHeight + 32))
+        return NSSize(width: NSView.noIntrinsicMetric, height: max(minHeight, contentHeight + 36))
     }
 
     override func layout() {
@@ -142,8 +187,8 @@ final class LiveCandidatePreviewView: NSView {
 
         contentHostView.layoutSubtreeIfNeeded()
         let fittingSize = contentHostView.fittingSize
-        let availableWidth = max(120, bounds.width - 28)
-        let availableHeight = max(36, bounds.height - 20)
+        let availableWidth = max(120, bounds.width - 32)
+        let availableHeight = max(36, bounds.height - 24)
         let targetSize = NSSize(
             width: min(availableWidth, max(120, ceil(fittingSize.width))),
             height: min(availableHeight, max(36, ceil(fittingSize.height)))
@@ -153,8 +198,11 @@ final class LiveCandidatePreviewView: NSView {
             x: round((bounds.width - targetSize.width) / 2.0),
             y: round((bounds.height - targetSize.height) / 2.0)
         )
-        glassContainer.frame = NSRect(origin: origin, size: targetSize)
+        shadowWrapperView.frame = NSRect(origin: origin, size: targetSize)
+        glassContainer.frame = NSRect(origin: .zero, size: targetSize)
         glassView.frame = NSRect(origin: .zero, size: targetSize)
+        glassContainer.layoutSubtreeIfNeeded()
+        updatePreviewShadow(size: targetSize, cornerRadius: currentPreviewCornerRadius)
     }
 
     override func viewDidChangeEffectiveAppearance() {
@@ -162,14 +210,25 @@ final class LiveCandidatePreviewView: NSView {
         updateFrameBorder()
         backdropView.needsDisplay = true
         renderPreview(animated: false)
+        updatePreviewShadow(size: shadowWrapperView.bounds.size, cornerRadius: currentPreviewCornerRadius)
     }
 
-    func apply(appearance: AppearanceConfiguration) {
+    func apply(appearance: AppearanceConfiguration, backdropStyle: PreviewBackdropStyle) {
         let didLayoutModeChange = currentAppearance.layoutMode != appearance.layoutMode
             || currentAppearance.preeditMode != appearance.preeditMode
             || currentAppearance.density != appearance.density
             || currentAppearance.fontSize != appearance.fontSize
+            || currentBackdropStyle != backdropStyle
+
         currentAppearance = appearance
+        currentBackdropStyle = backdropStyle
+        backdropView.style = backdropStyle
+
+        self.appearance = (backdropStyle == .darkDesktop)
+            ? NSAppearance(named: .darkAqua)
+            : NSAppearance(named: .aqua)
+
+        updateFrameBorder()
         renderPreview(animated: hasRenderedOnce && !didLayoutModeChange)
         hasRenderedOnce = true
         invalidateIntrinsicContentSize()
@@ -179,6 +238,7 @@ final class LiveCandidatePreviewView: NSView {
 
     private func renderPreview(animated: Bool) {
         let theme = GlassThemeRenderer.resolve(appearance: currentAppearance)
+        currentPreviewCornerRadius = theme.cornerRadius
         let showsPreedit = theme.preeditMode == .panel
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let shouldAnimate = animated && !reduceMotion
@@ -261,9 +321,30 @@ final class LiveCandidatePreviewView: NSView {
         layoutSubtreeIfNeeded()
     }
 
+    private func updatePreviewShadow(size: NSSize, cornerRadius: CGFloat) {
+        guard let shadowLayer = shadowWrapperView.layer, size.width > 0, size.height > 0 else { return }
+        let isDark = currentBackdropStyle == .darkDesktop
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            shadowLayer.shadowColor = NSColor.black.withAlphaComponent(isDark ? 0.45 : 0.18).cgColor
+        }
+        shadowLayer.shadowOpacity = 1.0
+        shadowLayer.shadowRadius = isDark ? 18 : 15
+        shadowLayer.shadowOffset = CGSize(width: 0, height: isDark ? -7 : -5)
+        let boundedRadius = min(cornerRadius, min(size.width, size.height) / 2.0)
+        shadowLayer.shadowPath = CGPath(
+            roundedRect: CGRect(origin: .zero, size: size),
+            cornerWidth: boundedRadius,
+            cornerHeight: boundedRadius,
+            transform: nil
+        )
+        CATransaction.commit()
+    }
+
     private func updateFrameBorder() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
+            layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.38).cgColor
         }
     }
 }

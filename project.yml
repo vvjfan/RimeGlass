@@ -44,7 +44,7 @@ targets:
       base:
         PRODUCT_NAME: RimeGlass
         PRODUCT_BUNDLE_IDENTIFIER: dev.rimeglass.inputmethod.RimeGlass
-        MARKETING_VERSION: "0.1.1"
+        MARKETING_VERSION: "0.1.2"
         CURRENT_PROJECT_VERSION: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: Packaging/Info.plist

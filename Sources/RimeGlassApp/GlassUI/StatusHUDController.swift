@@ -65,6 +65,50 @@ private final class StatusBadgePillView: NSView {
 }
 
 @MainActor
+private final class StatusHUDSurfaceView: NSView {
+    private var cornerRadius: CGFloat = 16
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        updateSurfaceLayer()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    func applyCornerRadius(_ radius: CGFloat) {
+        cornerRadius = radius
+        updateSurfaceLayer()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateSurfaceLayer()
+    }
+
+    private func updateSurfaceLayer() {
+        guard let layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.cornerRadius = cornerRadius
+        layer.cornerCurve = .continuous
+        layer.masksToBounds = true
+        layer.borderWidth = 1.0
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let border = isDark
+                ? NSColor.white.withAlphaComponent(0.20)
+                : NSColor(srgbRed: 0.06, green: 0.09, blue: 0.16, alpha: 0.14)
+            layer.borderColor = border.cgColor
+        }
+        CATransaction.commit()
+    }
+}
+
+@MainActor
 final class StatusHUDController {
     static let shared = StatusHUDController()
 
@@ -73,6 +117,7 @@ final class StatusHUDController {
     private let panel: StatusHUDPanel
     private let glassContainer: NSGlassEffectContainerView
     private let glassView: NSGlassEffectView
+    private let surfaceView: StatusHUDSurfaceView
     private let contentStack = NSStackView()
     private let badgePill = StatusBadgePillView(frame: .zero)
     private let messageLabel = NSTextField(labelWithString: "")
@@ -93,7 +138,7 @@ final class StatusHUDController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = false
+        panel.hasShadow = true
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
 
@@ -104,6 +149,9 @@ final class StatusHUDController {
         glassView.style = .regular
         glassView.cornerRadius = 16
         glassView.tintColor = nil
+
+        surfaceView = StatusHUDSurfaceView(frame: initialFrame)
+        surfaceView.autoresizingMask = [.width, .height]
 
         contentStack.orientation = .horizontal
         contentStack.alignment = .centerY
@@ -119,7 +167,15 @@ final class StatusHUDController {
         contentStack.addArrangedSubview(badgePill)
         contentStack.addArrangedSubview(messageLabel)
 
-        glassView.contentView = contentStack
+        surfaceView.addSubview(contentStack)
+        NSLayoutConstraint.activate([
+            contentStack.topAnchor.constraint(equalTo: surfaceView.topAnchor),
+            contentStack.bottomAnchor.constraint(equalTo: surfaceView.bottomAnchor),
+            contentStack.leadingAnchor.constraint(equalTo: surfaceView.leadingAnchor),
+            contentStack.trailingAnchor.constraint(equalTo: surfaceView.trailingAnchor)
+        ])
+
+        glassView.contentView = surfaceView
         glassContainer.contentView = glassView
         panel.contentView = glassContainer
 
@@ -178,10 +234,14 @@ final class StatusHUDController {
 
         let origin = resolvedOrigin(pillSize: pillSize, near: caretRect)
         let targetFrame = NSRect(origin: origin, size: pillSize)
+        let radius = pillSize.height / 2.0
         glassContainer.frame = NSRect(origin: .zero, size: pillSize)
         glassView.frame = NSRect(origin: .zero, size: pillSize)
-        glassView.cornerRadius = pillSize.height / 2.0
+        glassView.cornerRadius = radius
+        surfaceView.frame = NSRect(origin: .zero, size: pillSize)
+        surfaceView.applyCornerRadius(radius)
         panel.setFrame(targetFrame, display: true)
+        panel.invalidateShadow()
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if reduceMotion {

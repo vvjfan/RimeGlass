@@ -105,9 +105,16 @@ final class GlassAccessoryButton: NSButton {
 @MainActor
 final class SelectionPillHostView: NSView {
     private let flippedFlag: Bool
-    private let pillLayer = CALayer()
+    private let pillShadowLayer = CALayer()
+    private let pillFillLayer = CALayer()
+    private let specularLayer = CAGradientLayer()
+
     private var lastFillColor: NSColor?
     private var lastBorderColor: NSColor?
+    private var lastShadowColor: NSColor?
+    private var lastShadowRadius: CGFloat = 0
+    private var lastShadowOffset: CGSize = .zero
+    private var lastUsesSpecularSheen: Bool = false
     private var lastTargetRect: CGRect = .zero
 
     override var isFlipped: Bool { flippedFlag }
@@ -116,8 +123,21 @@ final class SelectionPillHostView: NSView {
         self.flippedFlag = flipped
         super.init(frame: .zero)
         wantsLayer = true
-        pillLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        pillLayer.isHidden = true
+
+        pillShadowLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        pillShadowLayer.masksToBounds = false
+        pillShadowLayer.isHidden = true
+
+        pillFillLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        pillFillLayer.masksToBounds = true
+
+        specularLayer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        specularLayer.startPoint = CGPoint(x: 0.5, y: flipped ? 0.0 : 1.0)
+        specularLayer.endPoint = CGPoint(x: 0.5, y: flipped ? 1.0 : 0.0)
+        specularLayer.locations = [0.0, 0.45, 1.0]
+
+        pillFillLayer.addSublayer(specularLayer)
+        pillShadowLayer.addSublayer(pillFillLayer)
         ensurePillLayer()
     }
 
@@ -133,11 +153,15 @@ final class SelectionPillHostView: NSView {
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        guard !pillLayer.isHidden, let fill = lastFillColor else { return }
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            pillLayer.backgroundColor = fill.cgColor
-            pillLayer.borderColor = lastBorderColor?.cgColor
-        }
+        guard !pillShadowLayer.isHidden, let fill = lastFillColor else { return }
+        applyColors(
+            fillColor: fill,
+            borderColor: lastBorderColor,
+            shadowColor: lastShadowColor,
+            shadowRadius: lastShadowRadius,
+            shadowOffset: lastShadowOffset,
+            usesSpecularSheen: lastUsesSpecularSheen
+        )
     }
 
     func movePill(
@@ -145,12 +169,20 @@ final class SelectionPillHostView: NSView {
         cornerRadius: CGFloat,
         fillColor: NSColor,
         borderColor: NSColor?,
+        shadowColor: NSColor? = nil,
+        shadowRadius: CGFloat = 0,
+        shadowOffset: CGSize = .zero,
+        usesSpecularSheen: Bool = false,
         animated: Bool
     ) {
         ensurePillLayer()
 
         lastFillColor = fillColor
         lastBorderColor = borderColor
+        lastShadowColor = shadowColor
+        lastShadowRadius = shadowRadius
+        lastShadowOffset = shadowOffset
+        lastUsesSpecularSheen = usesSpecularSheen
         lastTargetRect = targetRect
 
         guard !targetRect.isEmpty, targetRect.width > 0, targetRect.height > 0 else {
@@ -158,35 +190,49 @@ final class SelectionPillHostView: NSView {
             return
         }
 
-        let wasHidden = pillLayer.isHidden
-        let hasPreviousGeometry = !wasHidden && pillLayer.bounds.width > 0 && pillLayer.bounds.height > 0
-        let fromPosition = pillLayer.presentation()?.position ?? pillLayer.position
-        let fromBounds = pillLayer.presentation()?.bounds ?? pillLayer.bounds
+        let wasHidden = pillShadowLayer.isHidden
+        let hasPreviousGeometry = !wasHidden && pillShadowLayer.bounds.width > 0 && pillShadowLayer.bounds.height > 0
+        let fromPosition = pillShadowLayer.presentation()?.position ?? pillShadowLayer.position
+        let fromBounds = pillShadowLayer.presentation()?.bounds ?? pillShadowLayer.bounds
+        let fromChildBounds = pillFillLayer.presentation()?.bounds ?? pillFillLayer.bounds
 
         let targetPosition = CGPoint(x: targetRect.midX, y: targetRect.midY)
         let targetBounds = CGRect(origin: .zero, size: targetRect.size)
+        let childCenter = CGPoint(x: targetBounds.width / 2.0, y: targetBounds.height / 2.0)
+        let fromChildCenter = CGPoint(x: fromChildBounds.width / 2.0, y: fromChildBounds.height / 2.0)
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        pillLayer.isHidden = false
-        pillLayer.cornerRadius = cornerRadius
-        pillLayer.cornerCurve = .continuous
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            pillLayer.backgroundColor = fillColor.cgColor
-            if let borderColor {
-                pillLayer.borderColor = borderColor.cgColor
-                pillLayer.borderWidth = 1.0
-            } else {
-                pillLayer.borderColor = nil
-                pillLayer.borderWidth = 0
-            }
-        }
-        pillLayer.position = targetPosition
-        pillLayer.bounds = targetBounds
+        pillShadowLayer.isHidden = false
+        pillShadowLayer.cornerRadius = cornerRadius
+        pillShadowLayer.cornerCurve = .continuous
+
+        pillFillLayer.cornerRadius = cornerRadius
+        pillFillLayer.cornerCurve = .continuous
+        pillFillLayer.position = childCenter
+        pillFillLayer.bounds = targetBounds
+
+        specularLayer.isHidden = !usesSpecularSheen
+        specularLayer.position = childCenter
+        specularLayer.bounds = targetBounds
+
+        applyColors(
+            fillColor: fillColor,
+            borderColor: borderColor,
+            shadowColor: shadowColor,
+            shadowRadius: shadowRadius,
+            shadowOffset: shadowOffset,
+            usesSpecularSheen: usesSpecularSheen
+        )
+
+        pillShadowLayer.position = targetPosition
+        pillShadowLayer.bounds = targetBounds
         CATransaction.commit()
 
         guard animated, hasPreviousGeometry else {
-            pillLayer.removeAllAnimations()
+            pillShadowLayer.removeAllAnimations()
+            pillFillLayer.removeAllAnimations()
+            specularLayer.removeAllAnimations()
             return
         }
 
@@ -206,24 +252,77 @@ final class SelectionPillHostView: NSView {
         boundsAnim.damping = 34
         boundsAnim.duration = boundsAnim.settlingDuration
 
-        pillLayer.add(posAnim, forKey: "pillPosition")
-        pillLayer.add(boundsAnim, forKey: "pillBounds")
+        let childPosAnim = CASpringAnimation(keyPath: "position")
+        childPosAnim.fromValue = fromChildCenter
+        childPosAnim.toValue = childCenter
+        childPosAnim.mass = 1.0
+        childPosAnim.stiffness = 420
+        childPosAnim.damping = 34
+        childPosAnim.duration = childPosAnim.settlingDuration
+
+        pillShadowLayer.add(posAnim, forKey: "pillPosition")
+        pillShadowLayer.add(boundsAnim, forKey: "pillBounds")
+        pillFillLayer.add(childPosAnim, forKey: "pillChildPosition")
+        pillFillLayer.add(boundsAnim, forKey: "pillChildBounds")
+        specularLayer.add(childPosAnim, forKey: "specularPosition")
+        specularLayer.add(boundsAnim, forKey: "specularBounds")
     }
 
     func hidePill() {
-        pillLayer.removeAllAnimations()
+        pillShadowLayer.removeAllAnimations()
+        pillFillLayer.removeAllAnimations()
+        specularLayer.removeAllAnimations()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        pillLayer.isHidden = true
+        pillShadowLayer.isHidden = true
         CATransaction.commit()
+    }
+
+    private func applyColors(
+        fillColor: NSColor,
+        borderColor: NSColor?,
+        shadowColor: NSColor?,
+        shadowRadius: CGFloat,
+        shadowOffset: CGSize,
+        usesSpecularSheen: Bool
+    ) {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            pillShadowLayer.backgroundColor = fillColor.cgColor
+            if let borderColor {
+                pillShadowLayer.borderColor = borderColor.cgColor
+                pillShadowLayer.borderWidth = 1.0
+            } else {
+                pillShadowLayer.borderColor = nil
+                pillShadowLayer.borderWidth = 0
+            }
+            if let shadowColor, shadowRadius > 0 {
+                pillShadowLayer.shadowColor = shadowColor.cgColor
+                pillShadowLayer.shadowOpacity = 1.0
+                pillShadowLayer.shadowRadius = shadowRadius
+                pillShadowLayer.shadowOffset = shadowOffset
+            } else {
+                pillShadowLayer.shadowOpacity = 0
+                pillShadowLayer.shadowRadius = 0
+            }
+            if usesSpecularSheen {
+                let topAlpha: CGFloat = isDark ? 0.20 : 0.65
+                let midAlpha: CGFloat = isDark ? 0.04 : 0.14
+                specularLayer.colors = [
+                    NSColor.white.withAlphaComponent(topAlpha).cgColor,
+                    NSColor.white.withAlphaComponent(midAlpha).cgColor,
+                    NSColor.white.withAlphaComponent(0.0).cgColor
+                ]
+            }
+        }
     }
 
     private func ensurePillLayer() {
         if !wantsLayer {
             wantsLayer = true
         }
-        if pillLayer.superlayer !== layer {
-            layer?.addSublayer(pillLayer)
+        if pillShadowLayer.superlayer !== layer {
+            layer?.addSublayer(pillShadowLayer)
         }
     }
 }
@@ -671,11 +770,16 @@ final class HorizontalCandidateBarView: NSView {
     private let pillHostView = SelectionPillHostView(flipped: false)
     private let barStack = NSStackView()
     private let accessoryStack = NSStackView()
+    private let accessoryDivider = NSView()
     private let prevButton = GlassAccessoryButton(symbolName: "chevron.left", fallbackTitle: "‹", accessibilityDescription: "上一页")
     private let nextButton = GlassAccessoryButton(symbolName: "chevron.right", fallbackTitle: "›", accessibilityDescription: "下一页")
     private let expandButton = GlassAccessoryButton(symbolName: "chevron.down", fallbackTitle: "▾", accessibilityDescription: "展开多行候选")
 
     private var itemViews: [CandidateItemView] = []
+    private var highlightedIndexOnPage: Int = -1
+    private var currentTheme: ResolvedGlassTheme?
+    private var pendingAnimatedPillSync: Bool = false
+
     private var topConstraint: NSLayoutConstraint!
     private var bottomConstraint: NSLayoutConstraint!
     private var leadingConstraint: NSLayoutConstraint!
@@ -694,10 +798,16 @@ final class HorizontalCandidateBarView: NSView {
         barStack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(barStack)
 
+        accessoryDivider.wantsLayer = true
+        accessoryDivider.translatesAutoresizingMaskIntoConstraints = false
+        accessoryDivider.layer?.cornerRadius = 0.5
+
         accessoryStack.orientation = .horizontal
         accessoryStack.alignment = .centerY
         accessoryStack.spacing = 2
         accessoryStack.translatesAutoresizingMaskIntoConstraints = false
+        accessoryStack.addArrangedSubview(accessoryDivider)
+        accessoryStack.setCustomSpacing(5, after: accessoryDivider)
         accessoryStack.addArrangedSubview(prevButton)
         accessoryStack.addArrangedSubview(nextButton)
         accessoryStack.addArrangedSubview(expandButton)
@@ -712,6 +822,8 @@ final class HorizontalCandidateBarView: NSView {
             pillHostView.bottomAnchor.constraint(equalTo: bottomAnchor),
             pillHostView.leadingAnchor.constraint(equalTo: leadingAnchor),
             pillHostView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            accessoryDivider.widthAnchor.constraint(equalToConstant: 1),
+            accessoryDivider.heightAnchor.constraint(equalToConstant: 14),
             topConstraint,
             bottomConstraint,
             leadingConstraint,
@@ -722,6 +834,18 @@ final class HorizontalCandidateBarView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layout() {
+        super.layout()
+        let animated = pendingAnimatedPillSync
+        pendingAnimatedPillSync = false
+        syncSelectionPill(animated: animated)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyDividerColor()
     }
 
     func configure(
@@ -738,6 +862,10 @@ final class HorizontalCandidateBarView: NSView {
         onChangePage: @escaping (Bool) -> Void,
         onExpand: @escaping () -> Void
     ) {
+        self.highlightedIndexOnPage = highlightedIndexOnPage
+        self.currentTheme = theme
+        self.pendingAnimatedPillSync = animated
+
         topConstraint.constant = hasPreeditHeader ? max(4, theme.panelInsets.top - 1) : theme.panelInsets.top
         bottomConstraint.constant = -theme.panelInsets.bottom
         leadingConstraint.constant = theme.panelInsets.left
@@ -766,6 +894,8 @@ final class HorizontalCandidateBarView: NSView {
         }
 
         let showPaging = pageIndex > 0 || !isLastPage
+        let showAccessory = showPaging || canExpand
+        accessoryDivider.isHidden = !showAccessory
         prevButton.isHidden = !showPaging
         nextButton.isHidden = !showPaging
         prevButton.isEnabled = pageIndex > 0
@@ -775,34 +905,64 @@ final class HorizontalCandidateBarView: NSView {
         prevButton.applyTheme(theme)
         nextButton.applyTheme(theme)
         expandButton.applyTheme(theme)
+        applyDividerColor()
 
         prevButton.onClick = { onChangePage(true) }
         nextButton.onClick = { onChangePage(false) }
         expandButton.onClick = onExpand
 
-        if showPaging || canExpand {
+        if showAccessory {
             barStack.addArrangedSubview(accessoryStack)
         }
 
-        layoutSubtreeIfNeeded()
-
-        if highlightedIndexOnPage >= 0 && highlightedIndexOnPage < itemViews.count {
-            let activeView = itemViews[highlightedIndexOnPage]
-            let targetRect = pillHostView.convert(activeView.bounds, from: activeView)
-            pillHostView.movePill(
-                to: targetRect,
-                cornerRadius: theme.selectionCornerRadius,
-                fillColor: theme.selectionFillColor,
-                borderColor: theme.selectionBorderColor,
-                animated: animated
-            )
-        } else {
-            pillHostView.hidePill()
-        }
+        needsLayout = true
     }
 
     func resetPill() {
+        pendingAnimatedPillSync = false
+        highlightedIndexOnPage = -1
         pillHostView.hidePill()
+    }
+
+    private func syncSelectionPill(animated: Bool) {
+        guard let theme = currentTheme,
+              bounds.width > 0,
+              bounds.height > 0,
+              highlightedIndexOnPage >= 0,
+              highlightedIndexOnPage < itemViews.count else {
+            pillHostView.hidePill()
+            return
+        }
+
+        let activeView = itemViews[highlightedIndexOnPage]
+        guard activeView.bounds.width > 0, activeView.bounds.height > 0 else {
+            return
+        }
+
+        let targetRect = pillHostView.convert(activeView.bounds, from: activeView)
+        guard targetRect.width > 0, targetRect.height > 0 else {
+            return
+        }
+
+        let concentricRadius = min(theme.selectionCornerRadius, targetRect.height / 2.0)
+        pillHostView.movePill(
+            to: targetRect,
+            cornerRadius: concentricRadius,
+            fillColor: theme.selectionFillColor,
+            borderColor: theme.selectionBorderColor,
+            shadowColor: theme.selectionShadowColor,
+            shadowRadius: theme.selectionShadowRadius,
+            shadowOffset: theme.selectionShadowOffset,
+            usesSpecularSheen: theme.selectionUsesSpecularSheen,
+            animated: animated
+        )
+    }
+
+    private func applyDividerColor() {
+        let color = (currentTheme?.separatorColor ?? .separatorColor).withAlphaComponent(0.65)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            accessoryDivider.layer?.backgroundColor = color.cgColor
+        }
     }
 }
 
@@ -818,6 +978,10 @@ final class VerticalCandidateListView: NSView {
     private let expandButton = GlassAccessoryButton(symbolName: "chevron.down", fallbackTitle: "▾", accessibilityDescription: "展开多行候选")
 
     private var itemViews: [CandidateItemView] = []
+    private var highlightedIndexOnPage: Int = -1
+    private var currentTheme: ResolvedGlassTheme?
+    private var pendingAnimatedPillSync: Bool = false
+
     private var topConstraint: NSLayoutConstraint!
     private var bottomConstraint: NSLayoutConstraint!
     private var leadingConstraint: NSLayoutConstraint!
@@ -885,6 +1049,13 @@ final class VerticalCandidateListView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    override func layout() {
+        super.layout()
+        let animated = pendingAnimatedPillSync
+        pendingAnimatedPillSync = false
+        syncSelectionPill(animated: animated)
+    }
+
     func configure(
         candidates: [RimeCandidateItem],
         highlightedIndexOnPage: Int,
@@ -899,6 +1070,10 @@ final class VerticalCandidateListView: NSView {
         onChangePage: @escaping (Bool) -> Void,
         onExpand: @escaping () -> Void
     ) {
+        self.highlightedIndexOnPage = highlightedIndexOnPage
+        self.currentTheme = theme
+        self.pendingAnimatedPillSync = animated
+
         topConstraint.constant = hasPreeditHeader ? max(4, theme.panelInsets.top - 1) : theme.panelInsets.top
         bottomConstraint.constant = -theme.panelInsets.bottom
         leadingConstraint.constant = theme.panelInsets.left
@@ -949,25 +1124,47 @@ final class VerticalCandidateListView: NSView {
         nextButton.onClick = { onChangePage(false) }
         expandButton.onClick = onExpand
 
-        layoutSubtreeIfNeeded()
-
-        if highlightedIndexOnPage >= 0 && highlightedIndexOnPage < itemViews.count {
-            let activeView = itemViews[highlightedIndexOnPage]
-            let targetRect = pillHostView.convert(activeView.bounds, from: activeView)
-            pillHostView.movePill(
-                to: targetRect,
-                cornerRadius: theme.selectionCornerRadius,
-                fillColor: theme.selectionFillColor,
-                borderColor: theme.selectionBorderColor,
-                animated: animated
-            )
-        } else {
-            pillHostView.hidePill()
-        }
+        needsLayout = true
     }
 
     func resetPill() {
+        pendingAnimatedPillSync = false
+        highlightedIndexOnPage = -1
         pillHostView.hidePill()
+    }
+
+    private func syncSelectionPill(animated: Bool) {
+        guard let theme = currentTheme,
+              bounds.width > 0,
+              bounds.height > 0,
+              highlightedIndexOnPage >= 0,
+              highlightedIndexOnPage < itemViews.count else {
+            pillHostView.hidePill()
+            return
+        }
+
+        let activeView = itemViews[highlightedIndexOnPage]
+        guard activeView.bounds.width > 0, activeView.bounds.height > 0 else {
+            return
+        }
+
+        let targetRect = pillHostView.convert(activeView.bounds, from: activeView)
+        guard targetRect.width > 0, targetRect.height > 0 else {
+            return
+        }
+
+        let concentricRadius = min(theme.selectionCornerRadius, targetRect.height / 2.0)
+        pillHostView.movePill(
+            to: targetRect,
+            cornerRadius: concentricRadius,
+            fillColor: theme.selectionFillColor,
+            borderColor: theme.selectionBorderColor,
+            shadowColor: theme.selectionShadowColor,
+            shadowRadius: theme.selectionShadowRadius,
+            shadowOffset: theme.selectionShadowOffset,
+            usesSpecularSheen: theme.selectionUsesSpecularSheen,
+            animated: animated
+        )
     }
 }
 
@@ -1070,9 +1267,13 @@ final class FlippedGridDocumentView: NSView {
         let targetRect = cellFrames[offset]
         pillHostView.movePill(
             to: targetRect,
-            cornerRadius: theme.selectionCornerRadius,
+            cornerRadius: min(theme.selectionCornerRadius, targetRect.height / 2.0),
             fillColor: theme.selectionFillColor,
             borderColor: theme.selectionBorderColor,
+            shadowColor: theme.selectionShadowColor,
+            shadowRadius: theme.selectionShadowRadius,
+            shadowOffset: theme.selectionShadowOffset,
+            usesSpecularSheen: theme.selectionUsesSpecularSheen,
             animated: animated
         )
 
@@ -1290,6 +1491,7 @@ final class PanelContentHostView: NSView {
     }
 
     private let rootStack = NSStackView()
+    private let depthVeilLayer = CAGradientLayer()
     let preeditHeaderView = PreeditHeaderView(frame: .zero)
     let horizontalView = HorizontalCandidateBarView(frame: .zero)
     let verticalView = VerticalCandidateListView(frame: .zero)
@@ -1300,8 +1502,9 @@ final class PanelContentHostView: NSView {
     private var scrollDeltaAccumulator: CGFloat = 0
 
     private var faithfulBackgroundColor: NSColor?
-    private var faithfulBorderColor: NSColor?
-    private var faithfulBorderWidth: CGFloat = 0
+    private var surfaceBorderColor: NSColor?
+    private var surfaceBorderWidth: CGFloat = 0
+    private var usesNativeGlassDepthOverlay: Bool = true
     private var surfaceCornerRadius: CGFloat = 18
 
     var onScrollPage: ((Bool) -> Void)?
@@ -1311,6 +1514,11 @@ final class PanelContentHostView: NSView {
         super.init(frame: frameRect)
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
+
+        depthVeilLayer.startPoint = CGPoint(x: 0.5, y: 1.0)
+        depthVeilLayer.endPoint = CGPoint(x: 0.5, y: 0.0)
+        depthVeilLayer.locations = [0.0, 0.48, 1.0]
+        layer?.insertSublayer(depthVeilLayer, at: 0)
 
         rootStack.orientation = .vertical
         rootStack.alignment = .leading
@@ -1330,6 +1538,17 @@ final class PanelContentHostView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layout() {
+        super.layout()
+        if depthVeilLayer.superlayer !== layer {
+            layer?.insertSublayer(depthVeilLayer, at: 0)
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        depthVeilLayer.frame = bounds
+        CATransaction.commit()
     }
 
     func setActiveMode(_ mode: Mode, showsPreedit: Bool) {
@@ -1372,8 +1591,9 @@ final class PanelContentHostView: NSView {
 
     func applySurface(theme: ResolvedGlassTheme, cornerRadius: CGFloat) {
         faithfulBackgroundColor = theme.faithfulBackgroundColor
-        faithfulBorderColor = theme.faithfulBorderColor
-        faithfulBorderWidth = theme.faithfulBorderWidth
+        surfaceBorderColor = theme.surfaceBorderColor
+        surfaceBorderWidth = theme.surfaceBorderWidth
+        usesNativeGlassDepthOverlay = theme.usesNativeGlassDepthOverlay
         surfaceCornerRadius = cornerRadius
         updateSurfaceLayer()
     }
@@ -1424,16 +1644,39 @@ final class PanelContentHostView: NSView {
 
     private func updateSurfaceLayer() {
         guard let layer else { return }
+        if depthVeilLayer.superlayer !== layer {
+            layer.insertSublayer(depthVeilLayer, at: 0)
+        }
+
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer.cornerRadius = surfaceCornerRadius
         layer.cornerCurve = .continuous
         layer.masksToBounds = true
+        depthVeilLayer.frame = bounds
+        depthVeilLayer.isHidden = !usesNativeGlassDepthOverlay
+
         effectiveAppearance.performAsCurrentDrawingAppearance {
+            let isDark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             layer.backgroundColor = faithfulBackgroundColor?.cgColor
-            layer.borderColor = faithfulBorderColor?.cgColor
+            layer.borderColor = surfaceBorderColor?.cgColor
+            if usesNativeGlassDepthOverlay {
+                if isDark {
+                    depthVeilLayer.colors = [
+                        NSColor.white.withAlphaComponent(0.11).cgColor,
+                        NSColor.clear.cgColor,
+                        NSColor.black.withAlphaComponent(0.10).cgColor
+                    ]
+                } else {
+                    depthVeilLayer.colors = [
+                        NSColor.white.withAlphaComponent(0.34).cgColor,
+                        NSColor(srgbRed: 0.93, green: 0.96, blue: 0.99, alpha: 0.10).cgColor,
+                        NSColor(srgbRed: 0.84, green: 0.89, blue: 0.95, alpha: 0.16).cgColor
+                    ]
+                }
+            }
         }
-        layer.borderWidth = faithfulBackgroundColor != nil ? faithfulBorderWidth : 0
+        layer.borderWidth = surfaceBorderColor != nil ? surfaceBorderWidth : 0
         CATransaction.commit()
     }
 }
