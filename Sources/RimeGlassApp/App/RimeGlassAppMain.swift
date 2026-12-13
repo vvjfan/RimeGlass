@@ -6,10 +6,17 @@ import InputMethodKit
 @MainActor
 @main
 enum RimeGlassLauncher {
+    private static let primaryInputModeID = "dev.rimeglass.inputmethod.RimeGlass.Hans"
+
     static func main() {
         handleCLIArgumentsIfNeeded()
 
         let app = NSApplication.shared
+        app.setActivationPolicy(.accessory)
+        if let sharedSupportPath = Bundle.main.sharedSupportPath {
+            FileManager.default.changeCurrentDirectoryPath(sharedSupportPath)
+        }
+
         let delegate = AppDelegate()
         app.delegate = delegate
 
@@ -27,7 +34,7 @@ enum RimeGlassLauncher {
         guard !args.isEmpty else { return }
 
         if args.contains("--version") {
-            let shortVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
+            let shortVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.1"
             let buildVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
             print("RimeGlass \(shortVersion) (\(buildVersion))")
             Foundation.exit(0)
@@ -48,57 +55,78 @@ enum RimeGlassLauncher {
 
         if args.contains("--enable-input-source") {
             let registerStatus = TISRegisterInputSource(Bundle.main.bundleURL as CFURL)
-            let sources = matchingInputSources(bundleIdentifier: bundleIdentifier)
+            let sources = allInputSourcesByID()
+            if let primary = sources[primaryInputModeID] {
+                if isInputSourceEnabled(primary) {
+                    print("Input source already enabled: \(primaryInputModeID)")
+                    Foundation.exit(0)
+                }
+                let enableStatus = TISEnableInputSource(primary)
+                if enableStatus == noErr {
+                    print("Enabled RimeGlass input source: \(primaryInputModeID)")
+                    Foundation.exit(0)
+                } else {
+                    fputs("Failed to enable \(primaryInputModeID): OSStatus \(enableStatus)\n", stderr)
+                    Foundation.exit(1)
+                }
+            }
+
+            let matching = sources.filter { $0.key == primaryInputModeID || $0.key.hasPrefix(bundleIdentifier) }
+            if matching.isEmpty {
+                fputs("Failed to locate RimeGlass input source after registration (register OSStatus \(registerStatus))\n", stderr)
+                Foundation.exit(1)
+            }
             var lastError: OSStatus = registerStatus == noErr ? noErr : registerStatus
-            for source in sources {
+            for (modeID, source) in matching where !isInputSourceEnabled(source) {
                 let status = TISEnableInputSource(source)
                 if status != noErr {
                     lastError = status
+                } else {
+                    print("Enabled RimeGlass input source: \(modeID)")
                 }
             }
-            if lastError == noErr && !sources.isEmpty {
-                print("Enabled \(sources.count) RimeGlass input source(s).")
-                Foundation.exit(0)
-            } else {
-                fputs("Failed to enable input source(s) (\(sources.count) found): OSStatus \(lastError)\n", stderr)
-                Foundation.exit(1)
-            }
+            Foundation.exit(lastError == noErr ? 0 : 1)
         }
 
         if args.contains("--disable-input-source") {
-            let sources = matchingInputSources(bundleIdentifier: bundleIdentifier)
+            let sources = allInputSourcesByID()
+            let matching = sources.filter { $0.key == primaryInputModeID || $0.key.hasPrefix(bundleIdentifier) }
             var lastError: OSStatus = noErr
-            for source in sources {
+            for (modeID, source) in matching where isInputSourceEnabled(source) {
                 let status = TISDisableInputSource(source)
                 if status != noErr {
                     lastError = status
+                } else {
+                    print("Disabled RimeGlass input source: \(modeID)")
                 }
             }
-            if lastError == noErr {
-                print("Disabled \(sources.count) RimeGlass input source(s).")
-                Foundation.exit(0)
-            } else {
-                fputs("Failed to disable input source(s): OSStatus \(lastError)\n", stderr)
-                Foundation.exit(1)
-            }
+            Foundation.exit(lastError == noErr ? 0 : 1)
         }
     }
 
-    private static func matchingInputSources(bundleIdentifier: String) -> [TISInputSource] {
-        let filter = [kTISPropertyBundleID as String: bundleIdentifier] as CFDictionary
-        guard let cfArray = TISCreateInputSourceList(filter, true)?.takeRetainedValue() else {
-            return []
+    private static func allInputSourcesByID() -> [String: TISInputSource] {
+        guard let cfArray = TISCreateInputSourceList(nil, true)?.takeRetainedValue() else {
+            return [:]
         }
 
-        var result: [TISInputSource] = []
+        var map: [String: TISInputSource] = [:]
         let count = CFArrayGetCount(cfArray)
-        result.reserveCapacity(count)
+        map.reserveCapacity(count)
         for index in 0..<count {
-            if let rawPointer = CFArrayGetValueAtIndex(cfArray, index) {
-                let source = Unmanaged<TISInputSource>.fromOpaque(rawPointer).takeUnretainedValue()
-                result.append(source)
-            }
+            guard let rawPointer = CFArrayGetValueAtIndex(cfArray, index) else { continue }
+            let source = Unmanaged<TISInputSource>.fromOpaque(rawPointer).takeUnretainedValue()
+            guard let idPtr = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { continue }
+            let sourceID = Unmanaged<CFString>.fromOpaque(idPtr).takeUnretainedValue() as String
+            map[sourceID] = source
         }
-        return result
+        return map
+    }
+
+    private static func isInputSourceEnabled(_ source: TISInputSource) -> Bool {
+        guard let enabledPtr = TISGetInputSourceProperty(source, kTISPropertyInputSourceIsEnabled) else {
+            return false
+        }
+        let enabledRef = Unmanaged<CFBoolean>.fromOpaque(enabledPtr).takeUnretainedValue()
+        return CFBooleanGetValue(enabledRef)
     }
 }

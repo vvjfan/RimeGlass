@@ -1,6 +1,11 @@
 name: RimeGlass
 options:
   bundleIdPrefix: dev.rimeglass.inputmethod
+  developmentLanguage: en
+  knownRegions:
+    - en
+    - zh-Hans
+    - zh-Hant
   deploymentTarget:
     macOS: "26.0"
   createIntermediateGroups: true
@@ -30,6 +35,7 @@ targets:
     sources:
       - path: Sources/RimeGlassApp
       - path: Resources/Assets.xcassets
+      - path: Resources/Localizations
       - path: Resources/Icons/rimeglass_template.pdf
         buildPhase: resources
       - path: Resources/ModelsManifest.json
@@ -38,7 +44,7 @@ targets:
       base:
         PRODUCT_NAME: RimeGlass
         PRODUCT_BUNDLE_IDENTIFIER: dev.rimeglass.inputmethod.RimeGlass
-        MARKETING_VERSION: "0.1.0"
+        MARKETING_VERSION: "0.1.1"
         CURRENT_PROJECT_VERSION: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: Packaging/Info.plist

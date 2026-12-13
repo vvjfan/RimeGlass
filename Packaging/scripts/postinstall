@@ -4,24 +4,24 @@ set -euo pipefail
 APP_PATH="/Library/Input Methods/RimeGlass.app"
 APP_BIN="${APP_PATH}/Contents/MacOS/RimeGlass"
 
-# Ensure any lingering old process has exited before registering the updated bundle
 if pgrep -x "RimeGlass" >/dev/null 2>&1; then
   pkill -TERM -x "RimeGlass" || true
   sleep 1
 fi
 
 if [ -x "$APP_BIN" ]; then
+  "$APP_BIN" --register-input-source || true
+
   CONSOLE_USER="$(stat -f '%Su' /dev/console 2>/dev/null || true)"
   if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ "$CONSOLE_USER" != "loginwindow" ]; then
     CONSOLE_UID="$(id -u "$CONSOLE_USER" 2>/dev/null || true)"
     if [ -n "$CONSOLE_UID" ] && command -v launchctl >/dev/null 2>&1; then
-      launchctl asuser "$CONSOLE_UID" sudo -u "$CONSOLE_USER" "$APP_BIN" --register-input-source || \
-        "$APP_BIN" --register-input-source || true
+      launchctl asuser "$CONSOLE_UID" sudo -u "$CONSOLE_USER" "$APP_BIN" --register-input-source || true
+      launchctl asuser "$CONSOLE_UID" sudo -u "$CONSOLE_USER" "$APP_BIN" --enable-input-source || true
     else
-      "$APP_BIN" --register-input-source || true
+      sudo -u "$CONSOLE_USER" "$APP_BIN" --register-input-source || true
+      sudo -u "$CONSOLE_USER" "$APP_BIN" --enable-input-source || true
     fi
-  else
-    "$APP_BIN" --register-input-source || true
   fi
 fi
 

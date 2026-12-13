@@ -43,6 +43,7 @@ cp -R "$BUILT_APP" "$DEST_APP"
 codesign --force --deep --sign - "$DEST_APP"
 
 "${DEST_APP}/Contents/MacOS/RimeGlass" --register-input-source || true
+"${DEST_APP}/Contents/MacOS/RimeGlass" --enable-input-source || true
 
 echo "Installed RimeGlass.app to ${DEST_APP}."
 echo "Enable RimeGlass in System Settings -> Keyboard -> Input Sources -> Edit -> Chinese, Simplified."

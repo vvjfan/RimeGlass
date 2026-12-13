@@ -1,0 +1,5 @@
+"CFBundleName" = "RimeGlass";
+"CFBundleDisplayName" = "RimeGlass";
+"dev.rimeglass.inputmethod.RimeGlass" = "RimeGlass";
+"dev.rimeglass.inputmethod.RimeGlass.Hans" = "RimeGlass - Simplified";
+"NSHumanReadableCopyright" = "Copyright © 2026 RimeGlass Contributors. Licensed under GPL-3.0.";

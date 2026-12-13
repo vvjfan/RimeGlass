@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>zh_CN</string>
+	<string>en</string>
 	<key>CFBundleDisplayName</key>
 	<string>RimeGlass</string>
 	<key>CFBundleExecutable</key>
@@ -18,6 +18,8 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleSignature</key>
+	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ComponentInputModeDict</key>
@@ -26,14 +28,23 @@
 		<dict>
 			<key>dev.rimeglass.inputmethod.RimeGlass.Hans</key>
 			<dict>
+				<key>TISInputSourceID</key>
+				<string>dev.rimeglass.inputmethod.RimeGlass.Hans</string>
 				<key>TISIntendedLanguage</key>
 				<string>zh-Hans</string>
 				<key>tsInputModeAlternateMenuIconFileKey</key>
 				<string>rimeglass_template.pdf</string>
+				<key>tsInputModeCharacterRepertoireKey</key>
+				<array>
+					<string>Hans</string>
+					<string>Hant</string>
+				</array>
 				<key>tsInputModeDefaultStateKey</key>
 				<true/>
 				<key>tsInputModeIsVisibleKey</key>
 				<true/>
+				<key>tsInputModeKeyEquivalentModifiersKey</key>
+				<integer>4608</integer>
 				<key>tsInputModeMenuIconFileKey</key>
 				<string>rimeglass_template.pdf</string>
 				<key>tsInputModePaletteIconFileKey</key>
@@ -53,12 +64,18 @@
 	<string>RimeGlass_Connection</string>
 	<key>InputMethodServerControllerClass</key>
 	<string>$(PRODUCT_MODULE_NAME).RimeGlassInputController</string>
+	<key>InputMethodServerDelegateClass</key>
+	<string>$(PRODUCT_MODULE_NAME).RimeGlassInputController</string>
 	<key>LSBackgroundOnly</key>
-	<true/>
+	<false/>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
+	<key>LSUIElement</key>
+	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 RimeGlass Contributors. Licensed under GPL-3.0.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUFeedURL</key>
@@ -67,13 +84,10 @@
 	<string></string>
 	<key>SUScheduledCheckInterval</key>
 	<integer>86400</integer>
+	<key>TICapsLockLanguageSwitchCapable</key>
+	<true/>
 	<key>TISInputSourceID</key>
 	<string>dev.rimeglass.inputmethod.RimeGlass</string>
-	<key>tsInputMethodCharacterRepertoireKey</key>
-	<array>
-		<string>Hans</string>
-		<string>Hant</string>
-	</array>
 	<key>tsInputMethodIconFileKey</key>
 	<string>rimeglass_template.pdf</string>
 </dict>

@@ -81,8 +81,19 @@ with Path(plist_path).open("rb") as f:
 assert info.get("CFBundleIdentifier") == "dev.rimeglass.inputmethod.RimeGlass", info.get("CFBundleIdentifier")
 assert info.get("InputMethodConnectionName") == "RimeGlass_Connection", info.get("InputMethodConnectionName")
 assert info.get("InputMethodServerControllerClass"), "Missing InputMethodServerControllerClass"
+assert info.get("InputMethodServerDelegateClass"), "Missing InputMethodServerDelegateClass"
 assert info.get("LSMinimumSystemVersion") == "26.0", info.get("LSMinimumSystemVersion")
+assert info.get("LSUIElement") is True, info.get("LSUIElement")
+assert info.get("LSBackgroundOnly") is False, info.get("LSBackgroundOnly")
 assert str(info.get("SUFeedURL", "")).startswith("https://"), info.get("SUFeedURL")
+
+mode_dict = info.get("ComponentInputModeDict", {})
+mode_list = mode_dict.get("tsInputModeListKey", {})
+hans_mode = mode_list.get("dev.rimeglass.inputmethod.RimeGlass.Hans")
+assert isinstance(hans_mode, dict), "Missing ComponentInputModeDict.tsInputModeListKey.dev.rimeglass.inputmethod.RimeGlass.Hans"
+assert hans_mode.get("TISInputSourceID") == "dev.rimeglass.inputmethod.RimeGlass.Hans", hans_mode
+assert hans_mode.get("TISIntendedLanguage") == "zh-Hans", hans_mode
+assert "Hans" in (hans_mode.get("tsInputModeCharacterRepertoireKey") or []), hans_mode
 
 if expected_ver:
     assert info.get("CFBundleShortVersionString") == expected_ver, (
@@ -94,6 +105,13 @@ if expected_build:
     )
 print("Info.plist validated:", info.get("CFBundleShortVersionString"), info.get("CFBundleVersion"))
 PY
+
+for lang in en zh-Hans zh-Hant; do
+  STRINGS_FILE="${RES_DIR}/${lang}.lproj/InfoPlist.strings"
+  test -f "$STRINGS_FILE" || { echo "Missing localized InfoPlist.strings: ${STRINGS_FILE}" >&2; exit 1; }
+  plutil -lint "$STRINGS_FILE" >/dev/null
+done
+echo "Localized InfoPlist.strings validated (en, zh-Hans, zh-Hant)."
 
 TEMPLATE_PDF="${RES_DIR}/rimeglass_template.pdf"
 test -f "$TEMPLATE_PDF" || { echo "Missing menu icon template PDF: ${TEMPLATE_PDF}" >&2; exit 1; }
